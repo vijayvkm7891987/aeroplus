@@ -1,0 +1,2391 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AeroPulse — Urban Air Quality Assistant (India &amp; Global)</title>
+  <meta name="description" content="Production-ready urban air quality intelligence for India (CPCB NAQI &amp; CAQM GRAP) and global cities (US EPA &amp; EU EAQI) with 72h forecasts, interactive map, favorites, and CSV/PDF reports." />
+
+  <!-- Google Fonts: Inter & Plus Jakarta Sans -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            display: ['Plus Jakarta Sans', 'Inter', 'system-ui', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons via CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Leaflet.js CSS & JS via CDN -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+
+  <!-- Chart.js via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <!-- jsPDF & jsPDF-AutoTable via CDN for Executive PDF Reports -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+
+  <style>
+    :root {
+      --ambient-color: rgba(245, 158, 11, 0.16);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      transition: background-color 0.3s ease, color 0.3s ease;
+    }
+
+    .dark body {
+      background-color: #060a13;
+      background-image:
+        radial-gradient(ellipse 80% 48% at 50% -12%, var(--ambient-color), transparent 70%),
+        radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.07), transparent 42%);
+    }
+
+    html:not(.dark) body {
+      background-color: #f1f5f9;
+      background-image:
+        radial-gradient(ellipse 80% 45% at 50% -15%, var(--ambient-color), transparent 70%);
+    }
+
+    .glass-card {
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.08);
+    }
+
+    .dark .glass-card {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: 0 16px 38px -14px rgba(0, 0, 0, 0.6);
+    }
+
+    .gauge-progress {
+      transition: stroke-dashoffset 1s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.5s ease;
+    }
+
+    /* Thin Custom Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.35); border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.55); }
+
+    /* Leaflet Custom Markers */
+    .aqi-map-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-weight: 700;
+      font-size: 11px;
+      color: #ffffff;
+      border: 2px solid rgba(255, 255, 255, 0.92);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+      transition: transform 0.2s ease;
+    }
+    .aqi-map-marker:hover { transform: scale(1.18); }
+    .aqi-map-marker.active-marker {
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.45), 0 6px 18px rgba(0, 0, 0, 0.65);
+      z-index: 999 !important;
+    }
+    .leaflet-container { font-family: 'Inter', sans-serif !important; z-index: 10; cursor: crosshair; }
+
+    /* Assistant Pulse */
+    @keyframes softPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.5); }
+      50% { box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
+    }
+    .pulse-ring { animation: softPulse 2.6s infinite; }
+
+    /* Pollutant Health Tooltip */
+    .pollutant-tooltip {
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(6px);
+      transition: all 0.2s ease;
+    }
+    .group:hover .pollutant-tooltip,
+    .group:focus-within .pollutant-tooltip {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+    }
+
+    /* Clean Print Fallback */
+    @media print {
+      header, #chat-widget-root, #deploy-modal, #toast-container, .no-print { display: none !important; }
+      body { background: #ffffff !important; color: #0f172a !important; }
+      .glass-card { border: 1px solid #cbd5e1 !important; box-shadow: none !important; background: #ffffff !important; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-900 dark:text-slate-100 antialiased selection:bg-sky-500/30">
+
+  <!-- Custom Toast Notification Stack -->
+  <div id="toast-container" class="fixed top-20 right-4 z-[95] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ====================================================================== -->
+  <!-- TOP STICKY NAVIGATION HEADER                                           -->
+  <!-- ====================================================================== -->
+  <header class="sticky top-0 z-50 border-b border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#060a13]/85 backdrop-blur-xl">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <div class="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+
+        <!-- Brand + Mobile Action Icons -->
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-cyan-500 to-emerald-500 flex items-center justify-center text-white shadow-lg shadow-sky-500/25 shrink-0">
+              <i data-lucide="wind" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h1 class="font-display font-extrabold text-lg sm:text-xl tracking-tight leading-none flex items-center gap-2">
+                AeroPulse
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25">Live</span>
+              </h1>
+              <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">Urban Air Quality Assistant • India &amp; Global</p>
+            </div>
+          </div>
+
+          <!-- Compact Mobile Utility Buttons -->
+          <div class="flex items-center gap-1.5 xl:hidden">
+            <button onclick="exportCSV()" title="Export CSV Report" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+            </button>
+            <button onclick="exportPDF()" title="Export PDF Report" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="file-text" class="w-4 h-4"></i>
+            </button>
+            <button onclick="openDeployModal()" title="GitHub Pages Deploy Kit" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="rocket" class="w-4 h-4"></i>
+            </button>
+            <button onclick="toggleTheme()" title="Toggle Theme" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+              <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Global City Search + Use My Location -->
+        <div class="flex-1 max-w-xl flex items-center gap-2 relative">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input
+              id="city-search-input"
+              type="text"
+              autocomplete="off"
+              placeholder="Search any Indian or global city (e.g., Surat, Patna, Tokyo)..."
+              class="w-full pl-10 pr-4 py-2.5 text-sm rounded-xl bg-slate-100/90 dark:bg-slate-800/80 border border-slate-200 dark:border-white/10 focus:outline-none focus:ring-2 focus:ring-sky-500/60 placeholder:text-slate-400 transition"
+            />
+            <div id="search-dropdown" class="hidden absolute left-0 right-0 mt-2 rounded-2xl glass-card overflow-hidden z-50 divide-y divide-slate-200/60 dark:divide-white/10 shadow-2xl"></div>
+          </div>
+
+          <button
+            onclick="useMyLocation()"
+            title="Use My Current Location"
+            class="px-3.5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 active:scale-95 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-md shadow-sky-500/20 transition shrink-0"
+          >
+            <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+            <span class="hidden sm:inline">My Location</span>
+          </button>
+        </div>
+
+        <!-- Standard Switcher + Desktop Export/Deploy Actions -->
+        <div class="flex items-center justify-between xl:justify-end gap-2 flex-wrap">
+          <div class="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
+            <button data-std="india" onclick="setAqiStandard('india')" class="std-btn px-2.5 py-1.5 rounded-lg transition">India (CPCB)</button>
+            <button data-std="us" onclick="setAqiStandard('us')" class="std-btn px-2.5 py-1.5 rounded-lg transition">US (EPA)</button>
+            <button data-std="eu" onclick="setAqiStandard('eu')" class="std-btn px-2.5 py-1.5 rounded-lg transition">Europe (EAQI)</button>
+          </div>
+
+          <div class="hidden xl:flex items-center gap-1.5">
+            <button onclick="exportCSV()" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-emerald-500 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-200/80 dark:border-white/10 transition">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export CSV
+            </button>
+            <button onclick="exportPDF()" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-rose-500 hover:text-white text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5 border border-slate-200/80 dark:border-white/10 transition">
+              <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Export PDF
+            </button>
+            <button onclick="openDeployModal()" class="px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500 text-sky-600 dark:text-sky-400 hover:text-white text-xs font-semibold flex items-center gap-1.5 border border-sky-500/25 transition">
+              <i data-lucide="rocket" class="w-3.5 h-3.5"></i> Deploy
+            </button>
+            <button onclick="toggleTheme()" title="Toggle Dark/Light Theme" class="p-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200/80 dark:border-white/10 transition">
+              <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+              <i data-lucide="moon" class="w-4 h-4 block dark:hidden"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ====================================================================== -->
+  <!-- MAIN DASHBOARD CONTENT                                                 -->
+  <!-- ====================================================================== -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-6 pb-24">
+
+    <!-- Offline / Fallback Telemetry Banner -->
+    <div id="fallback-banner" class="hidden rounded-2xl bg-amber-500/15 border border-amber-500/30 px-4 py-3 text-xs sm:text-sm text-amber-700 dark:text-amber-300 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <i data-lucide="wifi-off" class="w-4 h-4 shrink-0"></i>
+        <span>Live Open-Meteo telemetry temporarily unavailable — displaying realistic fallback data so all features remain usable.</span>
+      </div>
+      <button onclick="loadCity(state.currentCity)" class="px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-semibold shrink-0 transition">Retry</button>
+    </div>
+
+    <!-- SAVED CITIES FAVORITES BAR (Persisted in localStorage) -->
+    <section class="glass-card rounded-2xl px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2.5">
+      <div class="flex items-center gap-2 shrink-0">
+        <i data-lucide="star" class="w-4 h-4 text-amber-400 fill-amber-400"></i>
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Saved Cities</span>
+      </div>
+      <div id="favorites-bar" class="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 flex-1"></div>
+    </section>
+
+    <!-- ACTIVE CAQM GRAP ALERT BANNER (Visible automatically when Indian city AQI >= 201) -->
+    <section id="grap-hero-banner" class="hidden rounded-2xl border px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-all"></section>
+
+    <!-- ==================================================================== -->
+    <!-- HERO DASHBOARD: RADIAL AQI GAUGE + HEALTH CONTEXT CARDS              -->
+    <!-- ==================================================================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Primary AQI Gauge Card -->
+      <div class="lg:col-span-7 glass-card rounded-3xl p-6 sm:p-7 relative overflow-hidden flex flex-col justify-between">
+        <div id="hero-accent-bar" class="absolute top-0 left-0 right-0 h-1.5 bg-amber-500 transition-colors duration-500"></div>
+
+        <!-- City Title, Favorite Toggle & Standard Badge -->
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 id="city-name" class="font-display font-extrabold text-2xl sm:text-3xl tracking-tight">New Delhi</h2>
+              <button
+                id="favorite-toggle-btn"
+                onclick="toggleFavoriteCurrentCity()"
+                title="Save or remove from Favorites"
+                class="p-1.5 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-amber-500/15 border border-slate-200/80 dark:border-white/10 transition"
+              >
+                <i id="favorite-star-icon" data-lucide="star" class="w-4 h-4 text-slate-400"></i>
+              </button>
+              <span id="city-region" class="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-200/80 dark:bg-white/10 text-slate-600 dark:text-slate-300">Delhi, India</span>
+            </div>
+            <p id="last-updated" class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-500 animate-pulse"></span>
+              Fetching live telemetry...
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="standard-badge" class="text-xs font-semibold px-3 py-1 rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">India CPCB NAQI</span>
+          </div>
+        </div>
+
+        <!-- Radial Gauge + Summary -->
+        <div class="my-6 flex flex-col sm:flex-row items-center gap-6 sm:gap-8">
+          <div class="relative w-48 h-48 shrink-0 flex items-center justify-center">
+            <svg class="w-full h-full -rotate-90" viewBox="0 0 200 200">
+              <circle cx="100" cy="100" r="84" fill="none" stroke="currentColor" class="text-slate-200 dark:text-slate-800" stroke-width="14" />
+              <circle
+                id="aqi-gauge-ring"
+                cx="100" cy="100" r="84"
+                fill="none"
+                stroke="#f59e0b"
+                stroke-width="14"
+                stroke-linecap="round"
+                stroke-dasharray="527.79"
+                stroke-dashoffset="527.79"
+                class="gauge-progress"
+              />
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span class="text-[10px] uppercase tracking-widest font-bold text-slate-400">AQI Score</span>
+              <span id="aqi-score" class="font-display font-extrabold text-5xl tracking-tight leading-none my-1">--</span>
+              <span id="aqi-category" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-500">Loading</span>
+            </div>
+          </div>
+
+          <div class="flex-1 text-center sm:text-left space-y-3">
+            <div>
+              <p class="text-[11px] uppercase tracking-wider font-bold text-slate-400">Atmospheric Advisory</p>
+              <p id="aqi-description" class="text-sm sm:text-base text-slate-700 dark:text-slate-200 font-medium mt-1 leading-relaxed">
+                Analyzing live particulate and gas concentrations...
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
+              <div class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
+                <span class="text-slate-400">Dominant:</span>
+                <strong id="dominant-pollutant" class="ml-1 text-slate-900 dark:text-white">--</strong>
+              </div>
+              <div class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
+                <span class="text-slate-400">Coordinates:</span>
+                <strong id="city-coords" class="ml-1 font-mono text-[11px] text-slate-900 dark:text-white">--</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Weather Strip -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-4 border-t border-slate-200/80 dark:border-white/10">
+          <div class="rounded-xl bg-slate-100/80 dark:bg-white/5 p-2.5 text-center">
+            <p class="text-[11px] text-slate-400 font-medium flex items-center justify-center gap-1"><i data-lucide="thermometer" class="w-3 h-3"></i> Temp</p>
+            <p id="weather-temp" class="font-display font-bold text-sm sm:text-base mt-0.5">--°C</p>
+          </div>
+          <div class="rounded-xl bg-slate-100/80 dark:bg-white/5 p-2.5 text-center">
+            <p class="text-[11px] text-slate-400 font-medium flex items-center justify-center gap-1"><i data-lucide="droplets" class="w-3 h-3"></i> Humidity</p>
+            <p id="weather-humidity" class="font-display font-bold text-sm sm:text-base mt-0.5">--%</p>
+          </div>
+          <div class="rounded-xl bg-slate-100/80 dark:bg-white/5 p-2.5 text-center">
+            <p class="text-[11px] text-slate-400 font-medium flex items-center justify-center gap-1"><i data-lucide="wind" class="w-3 h-3"></i> Wind</p>
+            <p id="weather-wind" class="font-display font-bold text-sm sm:text-base mt-0.5">-- km/h</p>
+          </div>
+          <div class="rounded-xl bg-slate-100/80 dark:bg-white/5 p-2.5 text-center">
+            <p class="text-[11px] text-slate-400 font-medium flex items-center justify-center gap-1"><i data-lucide="compass" class="w-3 h-3"></i> Direction</p>
+            <p id="weather-wind-dir" class="font-display font-bold text-sm sm:text-base mt-0.5">--</p>
+          </div>
+          <div class="rounded-xl bg-slate-100/80 dark:bg-white/5 p-2.5 text-center col-span-2 sm:col-span-1">
+            <p class="text-[11px] text-slate-400 font-medium flex items-center justify-center gap-1"><i data-lucide="sun" class="w-3 h-3"></i> UV Index</p>
+            <p id="weather-uv" class="font-display font-bold text-sm sm:text-base mt-0.5">--</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Column: Cigarette Equivalence, WHO Limit, Multi-Standard Cards -->
+      <div class="lg:col-span-5 flex flex-col gap-5">
+        <!-- Cigarette Equivalence -->
+        <div class="glass-card rounded-3xl p-5 flex items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-rose-500/15 text-rose-500 flex items-center justify-center">
+                <i data-lucide="flame" class="w-4 h-4"></i>
+              </span>
+              <h3 class="font-display font-bold text-sm sm:text-base">Cigarette Equivalence</h3>
+            </div>
+            <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              24h exposure estimate (Berkeley Earth benchmark: 22 µg/m³ PM2.5 ≈ 1 cigarette).
+            </p>
+          </div>
+          <div class="text-right shrink-0">
+            <p id="cig-count" class="font-display font-extrabold text-3xl text-rose-500 leading-none">--</p>
+            <p class="text-[11px] font-semibold text-slate-400 mt-1">cigs / day</p>
+          </div>
+        </div>
+
+        <!-- WHO 24h Guideline -->
+        <div class="glass-card rounded-3xl p-5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center">
+                <i data-lucide="shield-check" class="w-4 h-4"></i>
+              </span>
+              <div>
+                <h3 class="font-display font-bold text-sm sm:text-base">WHO 24h PM2.5 Benchmark</h3>
+                <p class="text-[11px] text-slate-400">Safe guideline: 15 µg/m³</p>
+              </div>
+            </div>
+            <span id="who-badge" class="text-xs font-bold px-2.5 py-1 rounded-full bg-slate-200 dark:bg-white/10">--</span>
+          </div>
+          <div class="w-full h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+            <div id="who-bar" class="h-full rounded-full bg-sky-500 transition-all duration-700" style="width: 0%"></div>
+          </div>
+          <p id="who-text" class="text-xs text-slate-500 dark:text-slate-400">Comparing live PM2.5 to WHO global limits...</p>
+        </div>
+
+        <!-- All 3 Standards Snapshot -->
+        <div class="glass-card rounded-3xl p-5 flex-1 flex flex-col justify-between">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="font-display font-bold text-sm">Multi-Standard Comparison</h3>
+            <span class="text-[11px] text-slate-400">Click card to switch</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <button onclick="setAqiStandard('india')" id="mini-std-india" class="rounded-2xl p-3 bg-slate-100/80 dark:bg-white/5 hover:bg-slate-200/80 dark:hover:bg-white/10 transition text-left">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">India CPCB</p>
+              <p id="mini-india-val" class="font-display font-extrabold text-xl mt-1">--</p>
+              <p id="mini-india-cat" class="text-[10px] font-semibold truncate mt-0.5">--</p>
+            </button>
+            <button onclick="setAqiStandard('us')" id="mini-std-us" class="rounded-2xl p-3 bg-slate-100/80 dark:bg-white/5 hover:bg-slate-200/80 dark:hover:bg-white/10 transition text-left">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">US EPA</p>
+              <p id="mini-us-val" class="font-display font-extrabold text-xl mt-1">--</p>
+              <p id="mini-us-cat" class="text-[10px] font-semibold truncate mt-0.5">--</p>
+            </button>
+            <button onclick="setAqiStandard('eu')" id="mini-std-eu" class="rounded-2xl p-3 bg-slate-100/80 dark:bg-white/5 hover:bg-slate-200/80 dark:hover:bg-white/10 transition text-left">
+              <p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">EU EAQI</p>
+              <p id="mini-eu-val" class="font-display font-extrabold text-xl mt-1">--</p>
+              <p id="mini-eu-cat" class="text-[10px] font-semibold truncate mt-0.5">--</p>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================== -->
+    <!-- 6 POLLUTANT BREAKDOWN CARDS                                          -->
+    <!-- ==================================================================== -->
+    <section class="space-y-3">
+      <div>
+        <h2 class="font-display font-bold text-lg sm:text-xl">Pollutant Breakdown</h2>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Real-time concentrations &amp; CPCB sub-index severity (hover or tap cards for health impact)</p>
+      </div>
+      <div id="pollutants-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4"></div>
+    </section>
+
+    <!-- ==================================================================== -->
+    <!-- INDIAN STATE-WISE POLLUTION ALERTS & CAQM GRAP (REVISED 2026)        -->
+    <!-- ==================================================================== -->
+    <section class="glass-card rounded-3xl p-5 sm:p-6 space-y-5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="font-display font-bold text-lg sm:text-xl flex items-center gap-2">
+            <span class="w-8 h-8 rounded-xl bg-orange-500/15 text-orange-500 flex items-center justify-center">
+              <i data-lucide="alert-triangle" class="w-4 h-4"></i>
+            </span>
+            Indian State-Wise Pollution Alerts &amp; CAQM GRAP Monitor
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Live batched CPCB NAQI across 12 major Indian states/UTs — click any state to load its dashboard</p>
+        </div>
+
+        <!-- State Filter Tabs -->
+        <div class="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 text-xs font-semibold self-start">
+          <button data-state-filter="all" onclick="setStateFilter('all')" class="state-filter-btn px-3 py-1.5 rounded-lg transition">All States (12)</button>
+          <button data-state-filter="high" onclick="setStateFilter('high')" class="state-filter-btn px-3 py-1.5 rounded-lg transition">High Alert (&gt;200)</button>
+          <button data-state-filter="moderate" onclick="setStateFilter('moderate')" class="state-filter-btn px-3 py-1.5 rounded-lg transition">Moderate/Good</button>
+        </div>
+      </div>
+
+      <!-- 12 Indian States Live Grid -->
+      <div id="indian-states-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5"></div>
+
+      <!-- CAQM GRAP (Revised 2026 Schedule) Interactive Accordion -->
+      <div class="pt-4 border-t border-slate-200/80 dark:border-white/10 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-display font-bold text-sm sm:text-base flex items-center gap-2">
+              <i data-lucide="shield-alert" class="w-4 h-4 text-rose-500"></i>
+              CAQM GRAP Schedule (Graded Response Action Plan — Revised 2026)
+            </h3>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Stage auto-highlights when an Indian city reaches AQI ≥ 201. Official invocation is ordered by CAQM.</p>
+          </div>
+          <span id="grap-status-pill" class="text-xs font-bold px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-500">No GRAP Triggered</span>
+        </div>
+
+        <div id="grap-accordion" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- ==================================================================== -->
+    <!-- PERSONALIZED HEALTH & ACTIVITY ASSISTANT                             -->
+    <!-- ==================================================================== -->
+    <section class="glass-card rounded-3xl p-5 sm:p-6 space-y-5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="font-display font-bold text-lg sm:text-xl flex items-center gap-2">
+            <span class="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center">
+              <i data-lucide="heart-pulse" class="w-4 h-4"></i>
+            </span>
+            Personalized Health &amp; Activity Assistant
+          </h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Profile persisted in localStorage for tailored protection advice</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <button data-profile="general" onclick="setHealthProfile('general')" class="profile-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition">General Public</button>
+          <button data-profile="sensitive" onclick="setHealthProfile('sensitive')" class="profile-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition">Sensitive / Asthma</button>
+          <button data-profile="athlete" onclick="setHealthProfile('athlete')" class="profile-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition">Outdoor Athlete</button>
+          <button data-profile="vulnerable" onclick="setHealthProfile('vulnerable')" class="profile-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition">Children &amp; Elderly</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="rounded-2xl p-4 bg-slate-100/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Mask Guidance</span>
+            <span id="mask-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full">--</span>
+          </div>
+          <p id="mask-advice" class="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed mt-1">--</p>
+        </div>
+
+        <div class="rounded-2xl p-4 bg-slate-100/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Outdoor Exercise</span>
+            <span id="exercise-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full">--</span>
+          </div>
+          <p id="exercise-advice" class="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed mt-1">--</p>
+        </div>
+
+        <div class="rounded-2xl p-4 bg-slate-100/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Indoor &amp; Purifier</span>
+            <span id="indoor-badge" class="text-xs font-bold px-2.5 py-0.5 rounded-full">--</span>
+          </div>
+          <p id="indoor-advice" class="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed mt-1">--</p>
+        </div>
+
+        <div class="rounded-2xl p-4 bg-gradient-to-br from-sky-500/10 to-emerald-500/10 border border-sky-500/25 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-sky-400">Best Outdoor Window</span>
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-600 dark:text-sky-300">Next 24h</span>
+          </div>
+          <div>
+            <p id="best-window-time" class="font-display font-extrabold text-lg text-slate-900 dark:text-white">--</p>
+            <p id="best-window-detail" class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">Scanning 24-hour forecast...</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================================================================== -->
+    <!-- 72-HOUR FORECAST CHART + INTERACTIVE CLICK-ANYWHERE MAP              -->
+    <!-- ==================================================================== -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- 72-Hour Forecast Chart -->
+      <div class="lg:col-span-7 glass-card rounded-3xl p-5 sm:p-6 flex flex-col">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h2 class="font-display font-bold text-lg">72-Hour Air Quality Forecast</h2>
+            <p id="chart-subtitle" class="text-xs text-slate-500 dark:text-slate-400">Hourly projection with health threshold reference</p>
+          </div>
+          <div class="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-white/10 text-xs font-semibold self-start">
+            <button data-chart="aqi" onclick="setChartMode('aqi')" class="chart-mode-btn px-2.5 py-1.5 rounded-lg transition">AQI</button>
+            <button data-chart="pm25" onclick="setChartMode('pm25')" class="chart-mode-btn px-2.5 py-1.5 rounded-lg transition">PM2.5</button>
+            <button data-chart="pm10" onclick="setChartMode('pm10')" class="chart-mode-btn px-2.5 py-1.5 rounded-lg transition">PM10</button>
+            <button data-chart="no2" onclick="setChartMode('no2')" class="chart-mode-btn px-2.5 py-1.5 rounded-lg transition">NO₂</button>
+          </div>
+        </div>
+        <div class="relative w-full h-72 sm:h-80 flex-1">
+          <canvas id="forecast-chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Interactive Leaflet Map (Click Anywhere to Inspect) -->
+      <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-6 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="font-display font-bold text-lg">Interactive AQI Map</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Click any marker or anywhere on the map to inspect</p>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold">
+            <button onclick="focusMap('india')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-sky-500 hover:text-white transition">India</button>
+            <button onclick="focusMap('world')" class="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-white/10 hover:bg-sky-500 hover:text-white transition">Global</button>
+            <button onclick="focusMap('active')" class="px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400 hover:bg-sky-500 hover:text-white transition">Active</button>
+          </div>
+        </div>
+        <div id="aqi-map" class="w-full h-72 sm:h-80 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-white/10"></div>
+      </div>
+    </section>
+
+    <!-- ==================================================================== -->
+    <!-- GLOBAL & INDIA CITY COMPARISON TABLE                                 -->
+    <!-- ==================================================================== -->
+    <section class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 class="font-display font-bold text-lg sm:text-xl">Global &amp; India City Comparison</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Compare the active city against selectable Indian &amp; global benchmarks</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="addCurrentToComparison()" class="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Current City
+          </button>
+          <select id="compare-add-select" onchange="addBenchmarkToComparison(this)" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-500">
+            <option value="">+ Add benchmark city...</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse min-w-[640px]">
+          <thead>
+            <tr class="border-b border-slate-200/80 dark:border-white/10 text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="py-3 px-3 font-semibold">City</th>
+              <th class="py-3 px-3 font-semibold">India NAQI</th>
+              <th class="py-3 px-3 font-semibold">US EPA AQI</th>
+              <th class="py-3 px-3 font-semibold">EU EAQI</th>
+              <th class="py-3 px-3 font-semibold">PM2.5 (µg/m³)</th>
+              <th class="py-3 px-3 font-semibold">PM10 (µg/m³)</th>
+              <th class="py-3 px-3 font-semibold">Dominant</th>
+              <th class="py-3 px-3 font-semibold text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="comparison-tbody" class="divide-y divide-slate-200/60 dark:divide-white/5 text-sm"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="text-center text-xs text-slate-500 dark:text-slate-400 pt-2 pb-6">
+      <p>AeroPulse • Zero-API-Key Telemetry via <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="text-sky-500 hover:underline">Open-Meteo</a> • India CPCB NAQI, CAQM GRAP (2026), US EPA &amp; EU EAQI.</p>
+    </footer>
+  </main>
+
+  <!-- ====================================================================== -->
+  <!-- FLOATING AIR ASSISTANT CHAT WIDGET                                     -->
+  <!-- ====================================================================== -->
+  <div id="chat-widget-root" class="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <div id="chat-panel" class="hidden mb-3 w-[calc(100vw-2.5rem)] sm:w-96 max-h-[72vh] rounded-3xl glass-card shadow-2xl border border-slate-200 dark:border-white/15 flex flex-col overflow-hidden">
+      <div class="px-4 py-3.5 bg-gradient-to-r from-sky-600 to-emerald-600 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center">
+            <i data-lucide="bot" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="font-display font-bold text-sm leading-tight">AeroPulse Air Assistant</h3>
+            <p id="chat-context-label" class="text-[11px] text-white/85">Live context: New Delhi</p>
+          </div>
+        </div>
+        <button onclick="toggleChat()" class="p-1.5 rounded-lg hover:bg-white/20 transition" title="Close">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div id="chat-messages" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs sm:text-sm min-h-[220px] max-h-[340px]"></div>
+
+      <div class="px-3 py-2 border-t border-slate-200/70 dark:border-white/10 flex gap-1.5 overflow-x-auto bg-slate-50/70 dark:bg-slate-900/50">
+        <button onclick="askAssistant('Best time to jog today?')" class="shrink-0 px-2.5 py-1 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold transition">Best time to jog?</button>
+        <button onclick="askAssistant('Is GRAP active here?')" class="shrink-0 px-2.5 py-1 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold transition">GRAP stage?</button>
+        <button onclick="askAssistant('Mask & purifier advice')" class="shrink-0 px-2.5 py-1 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold transition">Mask advice</button>
+        <button onclick="askAssistant('Pollutant breakdown')" class="shrink-0 px-2.5 py-1 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold transition">Pollutants</button>
+        <button onclick="askAssistant('Check my favorite cities')" class="shrink-0 px-2.5 py-1 rounded-full bg-sky-500/10 hover:bg-sky-500/20 text-sky-600 dark:text-sky-400 text-[11px] font-semibold transition">My favorites</button>
+      </div>
+
+      <form onsubmit="handleChatSubmit(event)" class="p-3 border-t border-slate-200/70 dark:border-white/10 flex items-center gap-2 bg-white/70 dark:bg-slate-900/80">
+        <input
+          id="chat-input"
+          type="text"
+          placeholder="Ask about AQI, GRAP, masks, favorites..."
+          class="flex-1 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+        />
+        <button type="submit" class="p-2 rounded-xl bg-sky-500 hover:bg-sky-600 text-white transition shrink-0">
+          <i data-lucide="send" class="w-4 h-4"></i>
+        </button>
+      </form>
+    </div>
+
+    <button
+      onclick="toggleChat()"
+      class="pulse-ring px-4 py-3 rounded-full bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-600 hover:to-emerald-600 text-white font-semibold text-sm shadow-xl shadow-sky-500/30 flex items-center gap-2 transition active:scale-95"
+    >
+      <i data-lucide="message-square-text" class="w-5 h-5"></i>
+      <span>Air Assistant</span>
+    </button>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- GITHUB PAGES DEPLOYMENT KIT MODAL                                      -->
+  <!-- ====================================================================== -->
+  <div id="deploy-modal" class="hidden fixed inset-0 z-[85] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-3xl max-w-2xl w-full max-h-[86vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between">
+        <div>
+          <h3 class="font-display font-bold text-lg flex items-center gap-2">
+            <i data-lucide="rocket" class="w-5 h-5 text-sky-500"></i>
+            GitHub Pages Deployment Kit
+          </h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Zero build step • Copy the supporting files below to deploy instantly</p>
+        </div>
+        <button onclick="closeDeployModal()" class="p-2 rounded-xl hover:bg-slate-200/70 dark:hover:bg-white/10 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 text-xs sm:text-sm">
+        <div class="rounded-2xl bg-sky-500/10 border border-sky-500/20 p-4 space-y-1.5">
+          <p class="font-bold text-sky-600 dark:text-sky-400">Step-by-Step GitHub Pages Deployment</p>
+          <ol class="list-decimal list-inside space-y-1 text-slate-700 dark:text-slate-300 text-xs">
+            <li>Create a new GitHub repository (e.g., <code>aeropulse-aqi</code>) and save this file as <code>index.html</code>.</li>
+            <li>Create <code>.github/workflows/deploy.yml</code> and <code>README.md</code> using the templates below.</li>
+            <li>Push to <code>main</code>, then open <strong>Repository Settings → Pages → Source: GitHub Actions</strong>.</li>
+            <li>Your live site will be published at <code>https://&lt;username&gt;.github.io/aeropulse-aqi/</code> within 60 seconds.</li>
+          </ol>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-mono font-bold text-xs text-slate-700 dark:text-slate-200">.github/workflows/deploy.yml</span>
+            <button onclick="copyCodeBlock('workflow-code')" class="px-3 py-1 rounded-lg bg-slate-200 dark:bg-white/10 hover:bg-sky-500 hover:text-white text-xs font-semibold transition">Copy YAML</button>
+          </div>
+          <pre id="workflow-code" class="p-3.5 rounded-xl bg-slate-900 text-slate-100 text-[11px] overflow-x-auto leading-relaxed">name: Deploy AeroPulse to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '.'
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4</pre>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-mono font-bold text-xs text-slate-700 dark:text-slate-200">README.md</span>
+            <button onclick="copyCodeBlock('readme-code')" class="px-3 py-1 rounded-lg bg-slate-200 dark:bg-white/10 hover:bg-sky-500 hover:text-white text-xs font-semibold transition">Copy README</button>
+          </div>
+          <pre id="readme-code" class="p-3.5 rounded-xl bg-slate-900 text-slate-100 text-[11px] overflow-x-auto leading-relaxed"># AeroPulse — Urban Air Quality Assistant
+
+A zero-API-key, single-file air quality intelligence dashboard built for India (CPCB NAQI &amp; CAQM GRAP 2026) and global cities (US EPA &amp; EU EAQI).
+
+## Features
+- Live global city search &amp; geolocation (Open-Meteo Geocoding API)
+- Custom City Favorites persisted in localStorage with live AQI badges
+- Exact India CPCB NAQI interpolation, US EPA AQI, and EU EAQI switcher
+- 12 Indian State-Wise Pollution Alerts + CAQM GRAP (Revised 2026) Monitor
+- Personalized Health Assistant (General, Sensitive/Asthma, Athlete, Children/Elderly) + Best Outdoor Window
+- 72-Hour Chart.js Forecast (AQI, PM2.5, PM10, NO2) &amp; click-anywhere Leaflet.js AQI Map
+- Executive PDF (jsPDF + AutoTable) &amp; structured CSV report downloads
+- Built-in Air Assistant chat widget
+
+## Deploy on GitHub Pages
+Push `index.html`, `README.md`, and `.github/workflows/deploy.yml` to `main` and enable **GitHub Pages (GitHub Actions)** in repository settings.</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ====================================================================== -->
+  <!-- APPLICATION LOGIC (Zero-API-Key, 100% Client-Side)                     -->
+  <!-- ====================================================================== -->
+  <script>
+    // ------------------------------------------------------------------------
+    // 1. CONSTANTS, INDIAN STATES, BENCHMARKS & SAFE STORAGE HELPERS
+    // ------------------------------------------------------------------------
+    const STORAGE_KEYS = {
+      FAVORITES: 'aeropulse_favorites_v2',
+      STANDARD: 'aeropulse_standard_v2',
+      PROFILE: 'aeropulse_health_profile_v2',
+      THEME: 'aeropulse_theme_v2'
+    };
+
+    const DEFAULT_FAVORITES = [
+      { name: 'New Delhi', state: 'Delhi NCR', country: 'India', lat: 28.6139, lon: 77.2090 },
+      { name: 'Mumbai', state: 'Maharashtra', country: 'India', lat: 19.0760, lon: 72.8777 },
+      { name: 'Surat', state: 'Gujarat', country: 'India', lat: 21.1702, lon: 72.8311 },
+      { name: 'Bengaluru', state: 'Karnataka', country: 'India', lat: 12.9716, lon: 77.5946 },
+      { name: 'London', state: 'England', country: 'United Kingdom', lat: 51.5072, lon: -0.1276 }
+    ];
+
+    const INDIAN_STATES = [
+      { stateName: 'Delhi NCR', name: 'New Delhi', state: 'Delhi NCR', country: 'India', lat: 28.6139, lon: 77.2090 },
+      { stateName: 'Maharashtra', name: 'Mumbai', state: 'Maharashtra', country: 'India', lat: 19.0760, lon: 72.8777 },
+      { stateName: 'Gujarat', name: 'Surat', state: 'Gujarat', country: 'India', lat: 21.1702, lon: 72.8311 },
+      { stateName: 'Karnataka', name: 'Bengaluru', state: 'Karnataka', country: 'India', lat: 12.9716, lon: 77.5946 },
+      { stateName: 'West Bengal', name: 'Kolkata', state: 'West Bengal', country: 'India', lat: 22.5726, lon: 88.3639 },
+      { stateName: 'Tamil Nadu', name: 'Chennai', state: 'Tamil Nadu', country: 'India', lat: 13.0827, lon: 80.2707 },
+      { stateName: 'Uttar Pradesh', name: 'Lucknow', state: 'Uttar Pradesh', country: 'India', lat: 26.8467, lon: 80.9462 },
+      { stateName: 'Rajasthan', name: 'Jaipur', state: 'Rajasthan', country: 'India', lat: 26.9124, lon: 75.7873 },
+      { stateName: 'Punjab', name: 'Ludhiana', state: 'Punjab', country: 'India', lat: 30.9010, lon: 75.8573 },
+      { stateName: 'Telangana', name: 'Hyderabad', state: 'Telangana', country: 'India', lat: 17.3850, lon: 78.4867 },
+      { stateName: 'Bihar', name: 'Patna', state: 'Bihar', country: 'India', lat: 25.5941, lon: 85.1376 },
+      { stateName: 'Madhya Pradesh', name: 'Bhopal', state: 'Madhya Pradesh', country: 'India', lat: 23.2599, lon: 77.4126 }
+    ];
+
+    const GLOBAL_BENCHMARKS = [
+      { name: 'New Delhi', state: 'Delhi NCR', country: 'India', lat: 28.6139, lon: 77.2090 },
+      { name: 'Mumbai', state: 'Maharashtra', country: 'India', lat: 19.0760, lon: 72.8777 },
+      { name: 'Surat', state: 'Gujarat', country: 'India', lat: 21.1702, lon: 72.8311 },
+      { name: 'Bengaluru', state: 'Karnataka', country: 'India', lat: 12.9716, lon: 77.5946 },
+      { name: 'London', state: 'England', country: 'United Kingdom', lat: 51.5072, lon: -0.1276 },
+      { name: 'Tokyo', state: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503 },
+      { name: 'New York', state: 'New York', country: 'United States', lat: 40.7128, lon: -74.0060 },
+      { name: 'Singapore', state: 'Singapore', country: 'Singapore', lat: 1.3521, lon: 103.8198 },
+      { name: 'Beijing', state: 'Beijing', country: 'China', lat: 39.9042, lon: 116.4074 },
+      { name: 'Paris', state: 'Île-de-France', country: 'France', lat: 48.8566, lon: 2.3522 },
+      { name: 'Sydney', state: 'NSW', country: 'Australia', lat: -33.8688, lon: 151.2093 },
+      { name: 'Dubai', state: 'Dubai', country: 'UAE', lat: 25.2048, lon: 55.2708 }
+    ];
+
+    // CAQM GRAP (Graded Response Action Plan — Revised 2026 Schedule)
+    const GRAP_STAGES = [
+      {
+        stage: 1,
+        code: 'Stage I',
+        title: 'Poor Air Quality',
+        range: 'AQI 201 – 300',
+        min: 201,
+        max: 300,
+        color: '#f97316',
+        measures: [
+          'Strict mechanized road sweeping, water sprinkling & dust suppressants on arterial roads.',
+          'Zero-tolerance PUC enforcement for vehicles & idling controls at traffic intersections.',
+          'Augment public transport frequency (metro/bus) and initiate early interstate bus curbs for non-compliant fleets.'
+        ]
+      },
+      {
+        stage: 2,
+        code: 'Stage II',
+        title: 'Very Poor Air Quality',
+        range: 'AQI 301 – 400',
+        min: 301,
+        max: 400,
+        color: '#ef4444',
+        measures: [
+          'Strict curbs on diesel generator (DG) sets except essential/emergency services.',
+          'Staggered office timings for public/municipal agencies to reduce peak traffic emissions.',
+          'Targeted hotspot enforcement against open waste burning, coal/firewood tandoors, and industrial violations.'
+        ]
+      },
+      {
+        stage: 3,
+        code: 'Stage III',
+        title: 'Severe Air Quality',
+        range: 'AQI 401 – 450',
+        min: 401,
+        max: 450,
+        color: '#dc2626',
+        measures: [
+          'Complete ban on non-essential construction & demolition (C&D) activities and stone crushers.',
+          'Restrictions on BS-III petrol and BS-IV diesel 4-wheeler LMVs in NCR & alert zones.',
+          'Hybrid classes for junior grades and WFH advisories for public & private offices.'
+        ]
+      },
+      {
+        stage: 4,
+        code: 'Stage IV',
+        title: 'Severe+ Emergency',
+        range: 'AQI > 450',
+        min: 451,
+        max: 999,
+        color: '#991b1b',
+        measures: [
+          'Entry ban on heavy goods vehicles (HGVs) except essential commodities and clean-fuel / BS-VI fleets.',
+          'School closures with shift to online learning across primary & secondary classes.',
+          '50% Work-From-Home (WFH) mandate for offices and emergency odd-even / vehicular curbs as ordered.'
+        ]
+      }
+    ];
+
+    function safeStorageGet(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    function safeStorageSet(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (_) {}
+    }
+
+    // Application State
+    const state = {
+      favorites: safeStorageGet(STORAGE_KEYS.FAVORITES, null) || [...DEFAULT_FAVORITES],
+      standard: safeStorageGet(STORAGE_KEYS.STANDARD, 'india'),
+      healthProfile: safeStorageGet(STORAGE_KEYS.PROFILE, 'general'),
+      isDark: safeStorageGet(STORAGE_KEYS.THEME, 'dark') !== 'light',
+      currentCity: null,
+      chartMode: 'aqi', // 'aqi' | 'pm25' | 'pm10' | 'no2'
+      stateFilter: 'all', // 'all' | 'high' | 'moderate'
+      aqData: null,
+      weatherData: null,
+      computed: null,
+      bestWindow: null,
+      activeGrap: null,
+      usingFallback: false,
+      telemetryCache: {}, // keyed by cityKey(lat, lon)
+      indianStatesData: [],
+      comparisonCities: [
+        GLOBAL_BENCHMARKS[0], // New Delhi
+        GLOBAL_BENCHMARKS[1], // Mumbai
+        GLOBAL_BENCHMARKS[4], // London
+        GLOBAL_BENCHMARKS[5]  // Tokyo
+      ]
+    };
+
+    state.currentCity = state.favorites[0] || DEFAULT_FAVORITES[0];
+
+    let forecastChart = null;
+    let leafletMap = null;
+    let tileLayer = null;
+    let mapMarkersLayer = null;
+    let searchDebounceTimer = null;
+
+    function cityKey(city) {
+      return `${Number(city.lat).toFixed(3)},${Number(city.lon).toFixed(3)}`;
+    }
+
+    function isIndianCity(city) {
+      if (!city) return false;
+      const c = (city.country || '').toLowerCase();
+      if (c.includes('india')) return true;
+      // Fallback rough bounding box for India if reverse geocode omitted country
+      return city.lat >= 6.5 && city.lat <= 37.1 && city.lon >= 68.1 && city.lon <= 97.4;
+    }
+
+    // ------------------------------------------------------------------------
+    // 2. MULTI-STANDARD AQI ENGINE (EXACT INDIA CPCB NAQI + US EPA + EU EAQI)
+    // ------------------------------------------------------------------------
+    const CPCB_BREAKPOINTS = {
+      pm2_5: [[0,30,0,50],[30,60,51,100],[60,90,101,200],[90,120,201,300],[120,250,301,400],[250,500,401,500]],
+      pm10:  [[0,50,0,50],[50,100,51,100],[100,250,101,200],[250,350,201,300],[350,430,301,400],[430,650,401,500]],
+      no2:   [[0,40,0,50],[40,80,51,100],[80,180,101,200],[180,280,201,300],[280,400,301,400],[400,600,401,500]],
+      so2:   [[0,40,0,50],[40,80,51,100],[80,380,101,200],[380,800,201,300],[800,1600,301,400],[1600,2400,401,500]],
+      co:    [[0,1.0,0,50],[1.0,2.0,51,100],[2.0,10.0,101,200],[10.0,17.0,201,300],[17.0,34.0,301,400],[34.0,50.0,401,500]], // mg/m³
+      o3:    [[0,50,0,50],[50,100,51,100],[100,168,101,200],[168,208,201,300],[208,748,301,400],[748,1000,401,500]]
+    };
+
+    function calcSubIndex(value, breakpoints) {
+      if (value === null || value === undefined || isNaN(value) || value < 0) return 0;
+      for (const [bpLo, bpHi, iLo, iHi] of breakpoints) {
+        if (value <= bpHi) {
+          const idx = ((iHi - iLo) / (bpHi - bpLo)) * (value - bpLo) + iLo;
+          return Math.round(Math.max(0, Math.min(500, idx)));
+        }
+      }
+      return 500;
+    }
+
+    function calculateIndiaCPCB(metrics) {
+      const coMg = (metrics.co || 0) / 1000; // µg/m³ -> mg/m³
+      const subIndices = {
+        'PM2.5': calcSubIndex(metrics.pm2_5, CPCB_BREAKPOINTS.pm2_5),
+        'PM10':  calcSubIndex(metrics.pm10,  CPCB_BREAKPOINTS.pm10),
+        'NO₂':   calcSubIndex(metrics.no2,   CPCB_BREAKPOINTS.no2),
+        'SO₂':   calcSubIndex(metrics.so2,   CPCB_BREAKPOINTS.so2),
+        'CO':    calcSubIndex(coMg,          CPCB_BREAKPOINTS.co),
+        'O₃':    calcSubIndex(metrics.o3,    CPCB_BREAKPOINTS.o3)
+      };
+
+      let maxVal = 0;
+      let dominant = 'PM2.5';
+      for (const [k, v] of Object.entries(subIndices)) {
+        if (v >= maxVal) { maxVal = v; dominant = k; }
+      }
+      return { score: maxVal, dominant, subIndices };
+    }
+
+    function getCategoryInfo(score, standard = state.standard) {
+      if (standard === 'india') {
+        if (score <= 50)  return { label: 'Good', color: '#10b981', glow: 'rgba(16,185,129,0.20)', desc: 'Minimal health impact. Clean air ideal for all outdoor activities.', max: 500 };
+        if (score <= 100) return { label: 'Satisfactory', color: '#84cc16', glow: 'rgba(132,204,22,0.18)', desc: 'Minor breathing discomfort possible for unusually sensitive people.', max: 500 };
+        if (score <= 200) return { label: 'Moderate', color: '#f59e0b', glow: 'rgba(245,158,11,0.20)', desc: 'Breathing discomfort to people with lung disease, asthma, and heart conditions.', max: 500 };
+        if (score <= 300) return { label: 'Poor', color: '#f97316', glow: 'rgba(249,115,22,0.22)', desc: 'Breathing discomfort to most people on prolonged exposure. Wear an N95 mask.', max: 500 };
+        if (score <= 400) return { label: 'Very Poor', color: '#ef4444', glow: 'rgba(239,68,68,0.24)', desc: 'Respiratory illness risk on prolonged exposure. Avoid outdoor exertion.', max: 500 };
+        return { label: 'Severe', color: '#b91c1c', glow: 'rgba(185,28,28,0.28)', desc: 'Serious health impacts even for healthy people. Stay indoors with HEPA filtration.', max: 500 };
+      }
+
+      if (standard === 'us') {
+        if (score <= 50)  return { label: 'Good', color: '#10b981', glow: 'rgba(16,185,129,0.20)', desc: 'Air quality is satisfactory, posing little or no health risk.', max: 500 };
+        if (score <= 100) return { label: 'Moderate', color: '#eab308', glow: 'rgba(234,179,8,0.20)', desc: 'Acceptable quality; minor concern for unusually sensitive individuals.', max: 500 };
+        if (score <= 150) return { label: 'Sensitive Groups', color: '#f97316', glow: 'rgba(249,115,22,0.22)', desc: 'Members of sensitive groups may experience health effects.', max: 500 };
+        if (score <= 200) return { label: 'Unhealthy', color: '#ef4444', glow: 'rgba(239,68,68,0.24)', desc: 'Everyone may begin to experience health effects; limit prolonged exertion.', max: 500 };
+        if (score <= 300) return { label: 'Very Unhealthy', color: '#a855f7', glow: 'rgba(168,85,247,0.24)', desc: 'Health alert: risk of health effects is increased for everyone.', max: 500 };
+        return { label: 'Hazardous', color: '#991b1b', glow: 'rgba(153,27,27,0.28)', desc: 'Emergency conditions: everyone is likely to be affected.', max: 500 };
+      }
+
+      // Europe EAQI
+      if (score <= 20)  return { label: 'Good', color: '#10b981', glow: 'rgba(16,185,129,0.20)', desc: 'Enjoy your usual outdoor activities across the city.', max: 120 };
+      if (score <= 40)  return { label: 'Fair', color: '#84cc16', glow: 'rgba(132,204,22,0.18)', desc: 'Good conditions for most; sensitive individuals should monitor symptoms.', max: 120 };
+      if (score <= 60)  return { label: 'Moderate', color: '#f59e0b', glow: 'rgba(245,158,11,0.20)', desc: 'Consider reducing intense outdoor activities if symptoms occur.', max: 120 };
+      if (score <= 80)  return { label: 'Poor', color: '#f97316', glow: 'rgba(249,115,22,0.22)', desc: 'Reduce physical activities outdoors, especially for sensitive groups.', max: 120 };
+      if (score <= 100) return { label: 'Very Poor', color: '#ef4444', glow: 'rgba(239,68,68,0.24)', desc: 'Avoid physical activities outdoors; keep windows closed.', max: 120 };
+      return { label: 'Extremely Poor', color: '#991b1b', glow: 'rgba(153,27,27,0.28)', desc: 'Severe European EAQI levels. Stay indoors with air filtration.', max: 120 };
+    }
+
+    function getGrapStage(indiaAqi, city) {
+      if (!isIndianCity(city) || indiaAqi < 201) return null;
+      return GRAP_STAGES.find(g => indiaAqi >= g.min && indiaAqi <= g.max) || GRAP_STAGES[3];
+    }
+
+    function degToCompass(deg) {
+      if (deg === null || deg === undefined || isNaN(deg)) return '--';
+      const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+      return dirs[Math.round(((deg % 360) / 45)) % 8];
+    }
+
+    // ------------------------------------------------------------------------
+    // 3. LIVE TELEMETRY FETCHING + REALISTIC OFFLINE FALLBACK
+    // ------------------------------------------------------------------------
+    function generateFallbackData(city) {
+      const hash = (city.name || 'City').split('').reduce((acc, c) => acc + c.charCodeAt(0), 0);
+      const highSet = ['New Delhi', 'Patna', 'Lucknow', 'Ludhiana', 'Kolkata', 'Beijing'];
+      const lowSet = ['London', 'Tokyo', 'New York', 'Singapore', 'Sydney', 'Paris', 'Bengaluru', 'Chennai'];
+      const basePm25 = highSet.includes(city.name)
+        ? 112 + (hash % 68)
+        : lowSet.includes(city.name)
+          ? 12 + (hash % 18)
+          : 54 + (hash % 42);
+      const basePm10 = Math.round(basePm25 * 1.68);
+
+      const now = new Date();
+      const hourly = { time: [], pm2_5: [], pm10: [], us_aqi: [], european_aqi: [], ozone: [], nitrogen_dioxide: [] };
+      for (let i = 0; i < 72; i++) {
+        const t = new Date(now.getTime() + i * 3600000);
+        const diurnal = Math.sin((t.getHours() - 14) * Math.PI / 12) * 0.22;
+        const pm25 = Math.max(5, +(basePm25 * (1 + diurnal)).toFixed(1));
+        const pm10 = Math.max(10, +(basePm10 * (1 + diurnal)).toFixed(1));
+        hourly.time.push(t.toISOString().slice(0, 16));
+        hourly.pm2_5.push(pm25);
+        hourly.pm10.push(pm10);
+        hourly.us_aqi.push(Math.min(500, Math.round(pm25 * 1.65 + 16)));
+        hourly.european_aqi.push(Math.min(120, Math.round(pm25 * 0.8 + 8)));
+        hourly.ozone.push(Math.round(44 + Math.cos(i / 4) * 16));
+        hourly.nitrogen_dioxide.push(Math.round(28 + Math.sin(i / 5) * 14));
+      }
+
+      return {
+        aq: {
+          current: {
+            time: now.toISOString().slice(0, 16),
+            pm2_5: basePm25,
+            pm10: basePm10,
+            carbon_monoxide: highSet.includes(city.name) ? 1320 : 410,
+            nitrogen_dioxide: highSet.includes(city.name) ? 54 : 23,
+            sulphur_dioxide: highSet.includes(city.name) ? 26 : 10,
+            ozone: 52,
+            uv_index: 4.8,
+            us_aqi: Math.min(500, Math.round(basePm25 * 1.65 + 16)),
+            european_aqi: Math.min(120, Math.round(basePm25 * 0.8 + 8))
+          },
+          hourly
+        },
+        weather: {
+          current: {
+            temperature_2m: highSet.includes(city.name) ? 23.4 : 20.8,
+            relative_humidity_2m: 56,
+            wind_speed_10m: 8.6,
+            wind_direction_10m: 295
+          }
+        }
+      };
+    }
+
+    async function fetchCityData(city) {
+      const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${city.lat}&longitude=${city.lon}&current=pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,uv_index,us_aqi,european_aqi&hourly=pm10,pm2_5,us_aqi,european_aqi,ozone,nitrogen_dioxide&timezone=auto&forecast_days=3`;
+      const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${city.lat}&longitude=${city.lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&timezone=auto`;
+
+      try {
+        const [aqRes, wRes] = await Promise.all([fetch(aqUrl), fetch(weatherUrl)]);
+        if (!aqRes.ok || !wRes.ok) throw new Error('Open-Meteo request failed');
+        const aq = await aqRes.json();
+        const weather = await wRes.json();
+        return { aq, weather, fallback: false };
+      } catch (err) {
+        const fb = generateFallbackData(city);
+        return { aq: fb.aq, weather: fb.weather, fallback: true };
+      }
+    }
+
+    async function fetchBatchedCurrentAQ(cities) {
+      if (!cities.length) return;
+      const lats = cities.map(c => c.lat).join(',');
+      const lons = cities.map(c => c.lon).join(',');
+      const url = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lons}&current=pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,us_aqi,european_aqi`;
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('Batch fetch failed');
+        const raw = await res.json();
+        const list = Array.isArray(raw) ? raw : [raw];
+        list.forEach((item, idx) => {
+          const city = cities[idx];
+          if (!city || !item.current) return;
+          cacheCurrentRecord(city, item.current);
+        });
+      } catch (_) {
+        cities.forEach(city => {
+          const fb = generateFallbackData(city).aq.current;
+          cacheCurrentRecord(city, fb);
+        });
+      }
+    }
+
+    function cacheCurrentRecord(city, c) {
+      const india = calculateIndiaCPCB({
+        pm2_5: c.pm2_5 ?? 0,
+        pm10: c.pm10 ?? 0,
+        no2: c.nitrogen_dioxide ?? 0,
+        so2: c.sulphur_dioxide ?? 0,
+        co: c.carbon_monoxide ?? 0,
+        o3: c.ozone ?? 0
+      });
+      state.telemetryCache[cityKey(city)] = {
+        city,
+        indiaAqi: india.score,
+        usAqi: Math.round(c.us_aqi ?? india.score),
+        euAqi: Math.round(c.european_aqi ?? Math.round(india.score * 0.4)),
+        pm2_5: c.pm2_5 ?? 0,
+        pm10: c.pm10 ?? 0,
+        dominant: india.dominant
+      };
+    }
+
+    async function loadCity(city, flyMap = true) {
+      state.currentCity = city;
+      renderFavoritesBar();
+
+      document.getElementById('last-updated').innerHTML = `
+        <span class="w-2 h-2 rounded-full bg-sky-500 animate-ping"></span>
+        Loading live telemetry for ${city.name}...
+      `;
+
+      const res = await fetchCityData(city);
+      state.aqData = res.aq;
+      state.weatherData = res.weather;
+      state.usingFallback = res.fallback;
+      document.getElementById('fallback-banner').classList.toggle('hidden', !res.fallback);
+
+      const c = state.aqData.current;
+      const metrics = {
+        pm2_5: c.pm2_5 ?? 0,
+        pm10: c.pm10 ?? 0,
+        no2: c.nitrogen_dioxide ?? 0,
+        so2: c.sulphur_dioxide ?? 0,
+        co: c.carbon_monoxide ?? 0,
+        o3: c.ozone ?? 0,
+        uv: c.uv_index ?? 0
+      };
+
+      const india = calculateIndiaCPCB(metrics);
+      const us = Math.round(c.us_aqi ?? india.score);
+      const eu = Math.round(c.european_aqi ?? Math.round(india.score * 0.4));
+
+      state.computed = { metrics, india, us, eu };
+      state.bestWindow = computeBestOutdoorWindow(state.aqData.hourly);
+      state.activeGrap = getGrapStage(india.score, city);
+
+      cacheCurrentRecord(city, c);
+
+      renderDashboard();
+      renderGrapPanel();
+      renderChart();
+      renderFavoritesBar();
+      renderMapMarkers();
+      updateChatContext();
+
+      if (flyMap && leafletMap) {
+        leafletMap.flyTo([city.lat, city.lon], 6, { duration: 1.0 });
+      }
+    }
+
+    function computeBestOutdoorWindow(hourly) {
+      if (!hourly || !hourly.time || hourly.time.length < 3) return null;
+      const nowMs = Date.now();
+      let startIdx = hourly.time.findIndex(t => new Date(t).getTime() >= nowMs - 1800000);
+      if (startIdx < 0) startIdx = 0;
+
+      const limit = Math.min(startIdx + 24, hourly.time.length - 1);
+      let bestAvg = Infinity;
+      let bestIdx = startIdx;
+
+      for (let i = startIdx; i < limit; i++) {
+        const s1 = calculateIndiaCPCB({ pm2_5: hourly.pm2_5[i] || 0, pm10: hourly.pm10[i] || 0, o3: hourly.ozone?.[i] || 0, no2: hourly.nitrogen_dioxide?.[i] || 0, so2: 0, co: 0 }).score;
+        const s2 = calculateIndiaCPCB({ pm2_5: hourly.pm2_5[i + 1] || 0, pm10: hourly.pm10[i + 1] || 0, o3: hourly.ozone?.[i + 1] || 0, no2: hourly.nitrogen_dioxide?.[i + 1] || 0, so2: 0, co: 0 }).score;
+        const avg = (s1 + s2) / 2;
+        if (avg < bestAvg) { bestAvg = avg; bestIdx = i; }
+      }
+
+      const tStart = new Date(hourly.time[bestIdx]);
+      const tEnd = new Date(tStart.getTime() + 2 * 3600000);
+      const fmt = d => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      const pmAvg = ((hourly.pm2_5[bestIdx] + hourly.pm2_5[bestIdx + 1]) / 2).toFixed(1);
+      return { label: `${fmt(tStart)} – ${fmt(tEnd)}`, avgIndiaAqi: Math.round(bestAvg), avgPm25: pmAvg };
+    }
+
+    // ------------------------------------------------------------------------
+    // 4. FAVORITES BAR (Persisted in localStorage with Live AQI Badges)
+    // ------------------------------------------------------------------------
+    function isCurrentCityFavorited() {
+      const k = cityKey(state.currentCity);
+      return state.favorites.some(f => cityKey(f) === k);
+    }
+
+    function toggleFavoriteCurrentCity() {
+      const k = cityKey(state.currentCity);
+      const exists = state.favorites.some(f => cityKey(f) === k);
+      if (exists) {
+        state.favorites = state.favorites.filter(f => cityKey(f) !== k);
+        showToast(`Removed ${state.currentCity.name} from Saved Cities.`);
+      } else {
+        state.favorites.unshift({
+          name: state.currentCity.name,
+          state: state.currentCity.state || '',
+          country: state.currentCity.country || '',
+          lat: state.currentCity.lat,
+          lon: state.currentCity.lon
+        });
+        showToast(`Saved ${state.currentCity.name} to Favorites!`);
+      }
+      safeStorageSet(STORAGE_KEYS.FAVORITES, state.favorites);
+      renderFavoriteStar();
+      renderFavoritesBar();
+    }
+
+    function removeFavorite(keyStr, e) {
+      e.stopPropagation();
+      const target = state.favorites.find(f => cityKey(f) === keyStr);
+      state.favorites = state.favorites.filter(f => cityKey(f) !== keyStr);
+      safeStorageSet(STORAGE_KEYS.FAVORITES, state.favorites);
+      renderFavoriteStar();
+      renderFavoritesBar();
+      if (target) showToast(`Removed ${target.name} from Saved Cities.`);
+    }
+
+    function renderFavoriteStar() {
+      const fav = isCurrentCityFavorited();
+      const btn = document.getElementById('favorite-toggle-btn');
+      btn.innerHTML = `<i data-lucide="star" class="w-4 h-4 ${fav ? 'text-amber-400 fill-amber-400' : 'text-slate-400'}"></i>`;
+      lucide.createIcons();
+    }
+
+    function renderFavoritesBar() {
+      const bar = document.getElementById('favorites-bar');
+      if (!state.favorites.length) {
+        bar.innerHTML = `<span class="text-xs text-slate-400 italic">No saved cities yet — click the star icon next to any city to save it here.</span>`;
+        return;
+      }
+
+      const activeKey = cityKey(state.currentCity);
+      bar.innerHTML = state.favorites.map(fav => {
+        const k = cityKey(fav);
+        const isActive = k === activeKey;
+        const cached = state.telemetryCache[k];
+        let badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-200 dark:bg-white/10 text-slate-400">...</span>`;
+        if (cached) {
+          const score = state.standard === 'india' ? cached.indiaAqi : state.standard === 'us' ? cached.usAqi : cached.euAqi;
+          const cat = getCategoryInfo(score, state.standard);
+          badgeHtml = `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md text-white" style="background:${cat.color}">${score}</span>`;
+        }
+        return `
+          <div
+            onclick='loadCity(${JSON.stringify(fav)})'
+            class="group cursor-pointer shrink-0 flex items-center gap-2 pl-3 pr-2 py-1.5 rounded-xl text-xs font-semibold transition border ${
+              isActive
+                ? 'bg-sky-500/15 border-sky-500/50 text-sky-600 dark:text-sky-300 shadow-sm'
+                : 'bg-slate-100/90 dark:bg-white/5 border-transparent hover:border-slate-300 dark:hover:border-white/15 text-slate-700 dark:text-slate-200'
+            }"
+          >
+            <span>${fav.name}</span>
+            ${badgeHtml}
+            <button
+              onclick="removeFavorite('${k}', event)"
+              title="Remove ${fav.name}"
+              class="p-0.5 rounded-md text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+            >
+              <i data-lucide="x" class="w-3 h-3"></i>
+            </button>
+          </div>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    // ------------------------------------------------------------------------
+    // 5. RENDERING: HERO, POLLUTANTS, INDIAN STATES & GRAP, HEALTH ASSISTANT
+    // ------------------------------------------------------------------------
+    function getActiveScore() {
+      if (!state.computed) return 0;
+      if (state.standard === 'india') return state.computed.india.score;
+      if (state.standard === 'us') return state.computed.us;
+      return state.computed.eu;
+    }
+
+    function renderDashboard() {
+      if (!state.computed) return;
+      const { metrics, india, us, eu } = state.computed;
+      const score = getActiveScore();
+      const cat = getCategoryInfo(score, state.standard);
+
+      document.documentElement.style.setProperty('--ambient-color', cat.glow);
+      document.getElementById('city-name').textContent = state.currentCity.name;
+      const regionParts = [state.currentCity.state, state.currentCity.country].filter(Boolean);
+      document.getElementById('city-region').textContent = regionParts.join(', ') || 'Global';
+      document.getElementById('city-coords').textContent = `${Number(state.currentCity.lat).toFixed(2)}°, ${Number(state.currentCity.lon).toFixed(2)}°`;
+
+      renderFavoriteStar();
+
+      const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('last-updated').innerHTML = `
+        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+        Updated ${timeStr} ${state.usingFallback ? '• Fallback telemetry' : '• Live Open-Meteo telemetry'}
+      `;
+
+      const stdNames = { india: 'India CPCB NAQI', us: 'US EPA AQI', eu: 'Europe EAQI' };
+      document.getElementById('standard-badge').textContent = stdNames[state.standard];
+
+      // Gauge Ring
+      document.getElementById('hero-accent-bar').style.backgroundColor = cat.color;
+      const circumference = 2 * Math.PI * 84;
+      const pct = Math.min(1, score / cat.max);
+      const ring = document.getElementById('aqi-gauge-ring');
+      ring.style.stroke = cat.color;
+      ring.style.strokeDashoffset = circumference * (1 - pct);
+
+      document.getElementById('aqi-score').textContent = score;
+      const catBadge = document.getElementById('aqi-category');
+      catBadge.textContent = cat.label;
+      catBadge.style.backgroundColor = `${cat.color}22`;
+      catBadge.style.color = cat.color;
+
+      document.getElementById('aqi-description').textContent = cat.desc;
+      document.getElementById('dominant-pollutant').textContent = india.dominant;
+
+      // Weather Strip
+      const w = state.weatherData.current;
+      document.getElementById('weather-temp').textContent = `${Math.round(w.temperature_2m)}°C`;
+      document.getElementById('weather-humidity').textContent = `${Math.round(w.relative_humidity_2m)}%`;
+      document.getElementById('weather-wind').textContent = `${Math.round(w.wind_speed_10m)} km/h`;
+      document.getElementById('weather-wind-dir').textContent = degToCompass(w.wind_direction_10m);
+      document.getElementById('weather-uv').textContent = metrics.uv.toFixed(1);
+
+      // Cigarette Equivalence
+      document.getElementById('cig-count').textContent = (metrics.pm2_5 / 22).toFixed(1);
+
+      // WHO 24h PM2.5 Benchmark
+      const whoRatio = metrics.pm2_5 / 15;
+      const whoBadge = document.getElementById('who-badge');
+      const whoBar = document.getElementById('who-bar');
+      const whoText = document.getElementById('who-text');
+      if (whoRatio <= 1) {
+        whoBadge.textContent = 'Within Safe Limit';
+        whoBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-500';
+        whoBar.style.backgroundColor = '#10b981';
+        whoBar.style.width = `${Math.max(8, whoRatio * 100)}%`;
+        whoText.textContent = `PM2.5 (${metrics.pm2_5.toFixed(1)} µg/m³) meets the WHO 15 µg/m³ 24-hour guideline.`;
+      } else {
+        whoBadge.textContent = `${whoRatio.toFixed(1)}× WHO Limit`;
+        whoBadge.className = 'text-xs font-bold px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-500';
+        whoBar.style.backgroundColor = whoRatio > 4 ? '#ef4444' : '#f59e0b';
+        whoBar.style.width = `${Math.min(100, (whoRatio / 8) * 100)}%`;
+        whoText.textContent = `PM2.5 is ${metrics.pm2_5.toFixed(1)} µg/m³ — ${whoRatio.toFixed(1)} times above the WHO 24h safe limit.`;
+      }
+
+      // Multi-Standard Mini Cards
+      const iCat = getCategoryInfo(india.score, 'india');
+      const uCat = getCategoryInfo(us, 'us');
+      const eCat = getCategoryInfo(eu, 'eu');
+      document.getElementById('mini-india-val').textContent = india.score;
+      document.getElementById('mini-india-val').style.color = iCat.color;
+      document.getElementById('mini-india-cat').textContent = iCat.label;
+
+      document.getElementById('mini-us-val').textContent = us;
+      document.getElementById('mini-us-val').style.color = uCat.color;
+      document.getElementById('mini-us-cat').textContent = uCat.label;
+
+      document.getElementById('mini-eu-val').textContent = eu;
+      document.getElementById('mini-eu-val').style.color = eCat.color;
+      document.getElementById('mini-eu-cat').textContent = eCat.label;
+
+      ['india', 'us', 'eu'].forEach(s => {
+        const el = document.getElementById(`mini-std-${s}`);
+        el.classList.toggle('ring-2', state.standard === s);
+        el.classList.toggle('ring-sky-500', state.standard === s);
+      });
+
+      renderPollutantCards();
+      renderHealthAssistant();
+    }
+
+    function renderPollutantCards() {
+      const { metrics, india } = state.computed;
+      const coMg = metrics.co / 1000;
+      const items = [
+        { key: 'PM2.5', val: metrics.pm2_5.toFixed(1), unit: 'µg/m³', sub: india.subIndices['PM2.5'], info: 'Fine particles (<2.5µm) from vehicles, industry & biomass. Penetrates deep into lungs and bloodstream.' },
+        { key: 'PM10',  val: metrics.pm10.toFixed(1),  unit: 'µg/m³', sub: india.subIndices['PM10'],  info: 'Coarse dust & construction particles (<10µm). Irritates airways and triggers asthma.' },
+        { key: 'NO₂',   val: metrics.no2.toFixed(1),   unit: 'µg/m³', sub: india.subIndices['NO₂'],   info: 'Nitrogen Dioxide from traffic & power plants. Inflames airways and lowers respiratory immunity.' },
+        { key: 'SO₂',   val: metrics.so2.toFixed(1),   unit: 'µg/m³', sub: india.subIndices['SO₂'],   info: 'Sulphur Dioxide from coal burning & refineries. Can trigger rapid bronchoconstriction.' },
+        { key: 'O₃',    val: metrics.o3.toFixed(1),    unit: 'µg/m³', sub: india.subIndices['O₃'],    info: 'Ground-level Ozone formed by sunlight reacting with emissions. Causes chest tightness & coughing.' },
+        { key: 'CO',    val: coMg.toFixed(2),          unit: 'mg/m³', sub: india.subIndices['CO'],    info: `Carbon Monoxide (${Math.round(metrics.co)} µg/m³) from incomplete fuel combustion. Reduces oxygen delivery.` }
+      ];
+
+      document.getElementById('pollutants-grid').innerHTML = items.map(p => {
+        const cat = getCategoryInfo(p.sub, 'india');
+        const pct = Math.min(100, Math.max(6, (p.sub / 400) * 100));
+        const isDom = india.dominant === p.key;
+        return `
+          <div tabindex="0" class="group relative glass-card rounded-2xl p-4 flex flex-col justify-between gap-3 hover:-translate-y-0.5 transition cursor-help ${isDom ? 'ring-1 ring-amber-500/60' : ''}">
+            <div class="flex items-center justify-between">
+              <span class="font-display font-bold text-sm flex items-center gap-1.5">
+                ${p.key}
+                ${isDom ? '<span class="text-[9px] uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 font-bold">Main</span>' : ''}
+              </span>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full" style="background:${cat.color}20; color:${cat.color}">Idx ${p.sub}</span>
+            </div>
+            <div>
+              <p class="font-display font-extrabold text-2xl leading-none">${p.val}</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">${p.unit}</p>
+            </div>
+            <div class="space-y-1">
+              <div class="w-full h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-700" style="width:${pct}%; background:${cat.color}"></div>
+              </div>
+              <p class="text-[10px] font-semibold" style="color:${cat.color}">${cat.label}</p>
+            </div>
+            <div class="pollutant-tooltip pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-full mb-2 w-56 p-3 rounded-xl bg-slate-900 text-slate-100 text-[11px] leading-relaxed shadow-xl border border-white/10 z-30">
+              <strong class="text-sky-400 block mb-0.5">${p.key} Health Impact</strong>
+              ${p.info}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Indian State-Wise Grid + CAQM GRAP 2026 Banner & Accordion
+    function renderIndianStatesGrid() {
+      const grid = document.getElementById('indian-states-grid');
+      const filtered = INDIAN_STATES.filter(st => {
+        const cached = state.telemetryCache[cityKey(st)];
+        const aqi = cached ? cached.indiaAqi : 0;
+        if (state.stateFilter === 'high') return aqi > 200;
+        if (state.stateFilter === 'moderate') return aqi <= 200;
+        return true;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full py-6 text-center text-xs text-slate-400">No Indian states currently match this alert filter.</div>`;
+        return;
+      }
+
+      const activeK = cityKey(state.currentCity);
+      grid.innerHTML = filtered.map(st => {
+        const k = cityKey(st);
+        const d = state.telemetryCache[k];
+        const aqi = d ? d.indiaAqi : '--';
+        const pm25 = d ? d.pm2_5.toFixed(1) : '--';
+        const cat = d ? getCategoryInfo(d.indiaAqi, 'india') : { label: 'Loading', color: '#64748b' };
+        const isHigh = d && d.indiaAqi > 200;
+        const isActive = k === activeK;
+
+        return `
+          <button
+            onclick='loadCity(${JSON.stringify(st)})'
+            class="text-left rounded-2xl p-3.5 transition border flex flex-col justify-between gap-2 ${
+              isActive
+                ? 'bg-sky-500/10 border-sky-500/60 ring-1 ring-sky-500/40'
+                : 'bg-slate-100/70 dark:bg-white/5 border-slate-200/70 dark:border-white/10 hover:border-sky-500/40 hover:-translate-y-0.5'
+            }"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <p class="text-xs font-bold text-slate-900 dark:text-white leading-tight">${st.stateName}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">${st.name}</p>
+              </div>
+              <span class="text-xs font-extrabold px-2 py-0.5 rounded-lg text-white shrink-0" style="background:${cat.color}">${aqi}</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/60 dark:border-white/5">
+              <span class="font-semibold" style="color:${cat.color}">${cat.label}</span>
+              <span class="text-slate-500 dark:text-slate-400">PM2.5: <strong class="text-slate-700 dark:text-slate-200">${pm25}</strong> µg/m³</span>
+            </div>
+            ${isHigh ? `<span class="text-[10px] font-bold uppercase tracking-wider text-rose-500 flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse"></span> High Alert • GRAP Zone</span>` : ''}
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderGrapPanel() {
+      const grap = state.activeGrap;
+      const banner = document.getElementById('grap-hero-banner');
+      const statusPill = document.getElementById('grap-status-pill');
+
+      if (grap) {
+        banner.classList.remove('hidden');
+        banner.style.backgroundColor = `${grap.color}18`;
+        banner.style.borderColor = `${grap.color}55`;
+        banner.innerHTML = `
+          <div class="flex items-start sm:items-center gap-3">
+            <span class="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0" style="background:${grap.color}">
+              <i data-lucide="siren" class="w-5 h-5"></i>
+            </span>
+            <div>
+              <p class="font-display font-bold text-sm" style="color:${grap.color}">
+                CAQM GRAP ${grap.code} Threshold Reached (${grap.title} • ${grap.range}) — ${state.currentCity.name}
+              </p>
+              <p class="text-xs text-slate-700 dark:text-slate-300 mt-0.5">
+                Current India CPCB NAQI is <strong>${state.computed.india.score}</strong>. Key action: ${grap.measures[0]}
+                <span class="opacity-75">(Note: Official invocation is ordered by CAQM.)</span>
+              </p>
+            </div>
+          </div>
+          <a href="#grap-accordion" class="px-3 py-1.5 rounded-xl text-xs font-bold text-white shrink-0 text-center" style="background:${grap.color}">View Measures</a>
+        `;
+
+        statusPill.textContent = `Active Threshold: ${grap.code} (${grap.range})`;
+        statusPill.style.backgroundColor = `${grap.color}22`;
+        statusPill.style.color = grap.color;
+      } else {
+        banner.classList.add('hidden');
+        statusPill.textContent = isIndianCity(state.currentCity)
+          ? `Below GRAP Threshold (India NAQI ${state.computed ? state.computed.india.score : '--'})`
+          : 'Applicable to Indian Cities (AQI ≥ 201)';
+        statusPill.style.backgroundColor = 'rgba(16, 185, 129, 0.15)';
+        statusPill.style.color = '#10b981';
+      }
+
+      const acc = document.getElementById('grap-accordion');
+      acc.innerHTML = GRAP_STAGES.map(g => {
+        const isActive = grap && grap.stage === g.stage;
+        return `
+          <details ${isActive ? 'open' : ''} class="rounded-2xl border transition overflow-hidden ${
+            isActive
+              ? 'bg-rose-500/10 border-rose-500/50 ring-1 ring-rose-500/30'
+              : 'bg-slate-100/70 dark:bg-white/5 border-slate-200/70 dark:border-white/10'
+          }">
+            <summary class="cursor-pointer px-4 py-3 flex items-center justify-between gap-2 list-none select-none">
+              <div class="flex items-center gap-2.5">
+                <span class="text-[11px] font-extrabold px-2 py-0.5 rounded-lg text-white" style="background:${g.color}">${g.code}</span>
+                <span class="font-display font-bold text-xs sm:text-sm">${g.title}</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="text-[11px] font-mono font-semibold text-slate-500 dark:text-slate-400">${g.range}</span>
+                ${isActive ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500 text-white">ACTIVE</span>' : ''}
+              </div>
+            </summary>
+            <div class="px-4 pb-3.5 pt-1 text-xs text-slate-600 dark:text-slate-300 border-t border-slate-200/60 dark:border-white/5">
+              <ul class="list-disc list-inside space-y-1 mt-1.5">
+                ${g.measures.map(m => `<li>${m}</li>`).join('')}
+              </ul>
+            </div>
+          </details>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function renderHealthAssistant() {
+      if (!state.computed) return;
+      const severity = state.computed.india.score;
+      const offset = state.healthProfile === 'sensitive' ? 55 : state.healthProfile === 'vulnerable' ? 45 : state.healthProfile === 'athlete' ? 35 : 0;
+      const eff = severity + offset;
+
+      let mask = { badge: 'None Needed', color: '#10b981', text: 'No mask required outdoors. Clean conditions for normal breathing.' };
+      let exercise = { badge: 'Ideal', color: '#10b981', text: 'Great air quality for running, cycling, and outdoor workouts.' };
+      let indoor = { badge: 'Ventilate', color: '#10b981', text: 'Open windows to circulate fresh outdoor air naturally.' };
+
+      if (eff > 320) {
+        mask = { badge: 'N99 / N95', color: '#ef4444', text: 'Well-sealed N95 or N99 respirator is essential for any outdoor travel.' };
+        exercise = { badge: 'Avoid Outdoors', color: '#ef4444', text: 'Move all exercise indoors. Heavy breathing multiplies PM2.5 lung intake.' };
+        indoor = { badge: 'HEPA High', color: '#ef4444', text: 'Keep windows sealed and run a HEPA air purifier continuously on high.' };
+      } else if (eff > 200) {
+        mask = { badge: 'N95 Mask', color: '#f97316', text: 'Wear a fitted N95 mask during commutes or prolonged outdoor stays.' };
+        exercise = { badge: 'Indoor Preferred', color: '#f97316', text: 'Skip intense outdoor cardio; opt for indoor gym or light stretching.' };
+        indoor = { badge: 'Purifier On', color: '#f97316', text: 'Close street-facing windows and run an indoor air purifier.' };
+      } else if (eff > 110) {
+        mask = { badge: 'Optional N95', color: '#f59e0b', text: 'Consider an N95 mask near heavy traffic corridors or dusty areas.' };
+        exercise = { badge: 'Reduce Intensity', color: '#f59e0b', text: 'Shorten strenuous outdoor sessions and take frequent recovery breaks.' };
+        indoor = { badge: 'Limit Drafts', color: '#f59e0b', text: 'Keep windows closed during rush hour; ventilate during midday.' };
+      }
+
+      const apply = (prefix, obj) => {
+        const b = document.getElementById(`${prefix}-badge`);
+        b.textContent = obj.badge;
+        b.style.backgroundColor = `${obj.color}20`;
+        b.style.color = obj.color;
+        document.getElementById(`${prefix}-advice`).textContent = obj.text;
+      };
+      apply('mask', mask);
+      apply('exercise', exercise);
+      apply('indoor', indoor);
+
+      if (state.bestWindow) {
+        document.getElementById('best-window-time').textContent = state.bestWindow.label;
+        document.getElementById('best-window-detail').textContent = `Lowest projected India NAQI ~${state.bestWindow.avgIndiaAqi} (PM2.5 ~${state.bestWindow.avgPm25} µg/m³)`;
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. 72-HOUR FORECAST CHART (AQI, PM2.5, PM10, NO2)
+    // ------------------------------------------------------------------------
+    function renderChart() {
+      if (!state.aqData || !state.aqData.hourly) return;
+      const h = state.aqData.hourly;
+      const labels = h.time.map((t, i) => {
+        const d = new Date(t);
+        return i % 6 === 0
+          ? d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: 'numeric' })
+          : d.toLocaleTimeString([], { hour: 'numeric' });
+      });
+
+      const ctx = document.getElementById('forecast-chart').getContext('2d');
+      if (forecastChart) forecastChart.destroy();
+
+      const gridColor = state.isDark ? 'rgba(255,255,255,0.07)' : 'rgba(15,23,42,0.07)';
+      const tickColor = state.isDark ? '#94a3b8' : '#64748b';
+
+      let mainLabel = '', series = [], lineColor = '#38bdf8', fillRgba = 'rgba(56,189,248,0.28)', refVal = 100, refLabel = 'Threshold';
+
+      if (state.chartMode === 'aqi') {
+        if (state.standard === 'india') {
+          mainLabel = 'India CPCB NAQI';
+          series = h.time.map((_, i) => calculateIndiaCPCB({ pm2_5: h.pm2_5[i] || 0, pm10: h.pm10[i] || 0, o3: h.ozone?.[i] || 0, no2: h.nitrogen_dioxide?.[i] || 0, so2: 0, co: 0 }).score);
+          refVal = 200; refLabel = 'GRAP / Poor Threshold (200)';
+        } else if (state.standard === 'us') {
+          mainLabel = 'US EPA AQI';
+          series = h.us_aqi.map(v => Math.round(v || 0));
+          refVal = 100; refLabel = 'Moderate Limit (100)';
+        } else {
+          mainLabel = 'Europe EAQI';
+          series = h.european_aqi.map(v => Math.round(v || 0));
+          refVal = 40; refLabel = 'Fair Limit (40)';
+        }
+      } else if (state.chartMode === 'pm25') {
+        mainLabel = 'PM2.5 (µg/m³)';
+        series = h.pm2_5.map(v => +(v || 0).toFixed(1));
+        lineColor = '#f43f5e'; fillRgba = 'rgba(244,63,94,0.22)';
+        refVal = 15; refLabel = 'WHO 24h Safe Limit (15 µg/m³)';
+      } else if (state.chartMode === 'pm10') {
+        mainLabel = 'PM10 (µg/m³)';
+        series = h.pm10.map(v => +(v || 0).toFixed(1));
+        lineColor = '#a855f7'; fillRgba = 'rgba(168,85,247,0.22)';
+        refVal = 45; refLabel = 'WHO 24h Safe Limit (45 µg/m³)';
+      } else {
+        mainLabel = 'NO₂ (µg/m³)';
+        series = (h.nitrogen_dioxide || []).map(v => +(v || 0).toFixed(1));
+        lineColor = '#f59e0b'; fillRgba = 'rgba(245,158,11,0.22)';
+        refVal = 25; refLabel = 'WHO 24h Safe Limit (25 µg/m³)';
+      }
+
+      document.getElementById('chart-subtitle').textContent = `72-hour ${mainLabel} forecast vs ${refLabel}`;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, 300);
+      grad.addColorStop(0, fillRgba);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+      forecastChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: mainLabel,
+              data: series,
+              borderColor: lineColor,
+              backgroundColor: grad,
+              borderWidth: 2.5,
+              fill: true,
+              tension: 0.36,
+              pointRadius: 0,
+              pointHoverRadius: 5
+            },
+            {
+              label: refLabel,
+              data: Array(series.length).fill(refVal),
+              borderColor: 'rgba(16, 185, 129, 0.8)',
+              borderDash: [6, 6],
+              borderWidth: 1.5,
+              pointRadius: 0,
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { labels: { color: tickColor, usePointStyle: true, boxWidth: 8, font: { size: 11, family: 'Inter' } } },
+            tooltip: {
+              backgroundColor: state.isDark ? 'rgba(15,23,42,0.95)' : 'rgba(255,255,255,0.96)',
+              titleColor: state.isDark ? '#f8fafc' : '#0f172a',
+              bodyColor: state.isDark ? '#cbd5e1' : '#334155',
+              borderColor: 'rgba(148,163,184,0.25)',
+              borderWidth: 1,
+              padding: 10,
+              cornerRadius: 12
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor, maxTicksLimit: 9, font: { size: 10 } } },
+            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor, font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    // ------------------------------------------------------------------------
+    // 7. INTERACTIVE LEAFLET MAP (CLICK ANYWHERE TO INSPECT COORDINATES)
+    // ------------------------------------------------------------------------
+    function initMap() {
+      leafletMap = L.map('aqi-map', {
+        center: [22.5, 79.0],
+        zoom: 4,
+        zoomControl: true,
+        attributionControl: false
+      });
+
+      updateMapTiles();
+      mapMarkersLayer = L.layerGroup().addTo(leafletMap);
+
+      // Click anywhere on map to inspect live air quality at those coordinates
+      leafletMap.on('click', async (e) => {
+        const lat = +e.latlng.lat.toFixed(4);
+        const lon = +e.latlng.lng.toFixed(4);
+        showToast(`Inspecting coordinates (${lat}, ${lon})...`);
+        let name = `Pin (${lat.toFixed(2)}, ${lon.toFixed(2)})`;
+        let stateName = '';
+        let country = '';
+
+        try {
+          const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+          if (r.ok) {
+            const g = await r.json();
+            name = g.city || g.locality || g.principalSubdivision || name;
+            stateName = g.principalSubdivision || '';
+            country = g.countryName || '';
+          }
+        } catch (_) {}
+
+        loadCity({ name, state: stateName, country, lat, lon }, false);
+      });
+    }
+
+    function updateMapTiles() {
+      if (!leafletMap) return;
+      if (tileLayer) leafletMap.removeLayer(tileLayer);
+      const url = state.isDark
+        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+        : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+      tileLayer = L.tileLayer(url, { maxZoom: 18 }).addTo(leafletMap);
+    }
+
+    function renderMapMarkers() {
+      if (!mapMarkersLayer) return;
+      mapMarkersLayer.clearLayers();
+      const activeK = cityKey(state.currentCity);
+
+      Object.values(state.telemetryCache).forEach(entry => {
+        const score = state.standard === 'india' ? entry.indiaAqi : state.standard === 'us' ? entry.usAqi : entry.euAqi;
+        const cat = getCategoryInfo(score, state.standard);
+        const isActive = cityKey(entry.city) === activeK;
+
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="aqi-map-marker ${isActive ? 'active-marker' : ''}" style="width:${isActive ? 38 : 30}px;height:${isActive ? 38 : 30}px;background:${cat.color};">${score}</div>`,
+          iconSize: isActive ? [38, 38] : [30, 30],
+          iconAnchor: isActive ? [19, 19] : [15, 15]
+        });
+
+        const marker = L.marker([entry.city.lat, entry.city.lon], { icon }).addTo(mapMarkersLayer);
+        marker.bindTooltip(`<strong>${entry.city.name}</strong> • AQI ${score} (${cat.label})`, { direction: 'top', offset: [0, -12] });
+        marker.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          loadCity(entry.city, false);
+        });
+      });
+    }
+
+    function focusMap(region) {
+      if (!leafletMap) return;
+      if (region === 'india') leafletMap.flyTo([22.5, 79.0], 4, { duration: 0.9 });
+      else if (region === 'world') leafletMap.flyTo([25.0, 20.0], 2, { duration: 0.9 });
+      else leafletMap.flyTo([state.currentCity.lat, state.currentCity.lon], 7, { duration: 0.9 });
+    }
+
+    // ------------------------------------------------------------------------
+    // 8. GLOBAL & INDIA CITY COMPARISON TABLE
+    // ------------------------------------------------------------------------
+    async function renderComparisonTable() {
+      const tbody = document.getElementById('comparison-tbody');
+      if (!state.comparisonCities.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-slate-400">No cities selected. Click "Add Current City" above.</td></tr>`;
+        return;
+      }
+
+      const missing = state.comparisonCities.filter(c => !state.telemetryCache[cityKey(c)]);
+      if (missing.length) await fetchBatchedCurrentAQ(missing);
+
+      tbody.innerHTML = state.comparisonCities.map(city => {
+        const k = cityKey(city);
+        const d = state.telemetryCache[k];
+        if (!d) return '';
+        const iCat = getCategoryInfo(d.indiaAqi, 'india');
+        const uCat = getCategoryInfo(d.usAqi, 'us');
+        const eCat = getCategoryInfo(d.euAqi, 'eu');
+        return `
+          <tr class="hover:bg-slate-100/60 dark:hover:bg-white/5 transition">
+            <td class="py-3 px-3">
+              <button onclick='loadCity(${JSON.stringify(city)})' class="font-semibold text-left hover:text-sky-500 transition">
+                ${city.name}
+                <span class="block text-[11px] font-normal text-slate-400">${city.country || ''}</span>
+              </button>
+            </td>
+            <td class="py-3 px-3">
+              <span class="inline-flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-full text-xs" style="background:${iCat.color}20; color:${iCat.color}">
+                ${d.indiaAqi} <span class="font-medium opacity-85">${iCat.label}</span>
+              </span>
+            </td>
+            <td class="py-3 px-3 font-bold" style="color:${uCat.color}">${d.usAqi}</td>
+            <td class="py-3 px-3 font-bold" style="color:${eCat.color}">${d.euAqi}</td>
+            <td class="py-3 px-3 font-medium">${d.pm2_5.toFixed(1)}</td>
+            <td class="py-3 px-3 font-medium">${d.pm10.toFixed(1)}</td>
+            <td class="py-3 px-3"><span class="text-xs font-semibold px-2 py-0.5 rounded-lg bg-slate-200/70 dark:bg-white/10">${d.dominant}</span></td>
+            <td class="py-3 px-3 text-right">
+              <button onclick="removeComparisonCity('${k}')" class="text-xs text-slate-400 hover:text-rose-500 font-semibold transition">Remove</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function addCurrentToComparison() {
+      const k = cityKey(state.currentCity);
+      if (state.comparisonCities.some(c => cityKey(c) === k)) {
+        showToast(`${state.currentCity.name} is already in the comparison table.`);
+        return;
+      }
+      if (state.comparisonCities.length >= 6) {
+        showToast('Maximum 6 cities can be compared at once. Remove one first.');
+        return;
+      }
+      state.comparisonCities.unshift(state.currentCity);
+      renderComparisonTable();
+      showToast(`Added ${state.currentCity.name} to comparison.`);
+    }
+
+    function addBenchmarkToComparison(sel) {
+      const name = sel.value;
+      if (!name) return;
+      sel.value = '';
+      const found = GLOBAL_BENCHMARKS.find(c => c.name === name);
+      if (!found) return;
+      if (state.comparisonCities.some(c => cityKey(c) === cityKey(found))) {
+        showToast(`${found.name} is already in the comparison table.`);
+        return;
+      }
+      if (state.comparisonCities.length >= 6) {
+        showToast('Maximum 6 cities allowed. Remove a city first.');
+        return;
+      }
+      state.comparisonCities.push(found);
+      renderComparisonTable();
+      showToast(`Added ${found.name} to comparison.`);
+    }
+
+    function removeComparisonCity(k) {
+      state.comparisonCities = state.comparisonCities.filter(c => cityKey(c) !== k);
+      renderComparisonTable();
+    }
+
+    // ------------------------------------------------------------------------
+    // 9. EXPORT CSV & EXECUTIVE PDF REPORTS (jsPDF + AutoTable)
+    // ------------------------------------------------------------------------
+    function exportCSV() {
+      if (!state.computed || !state.aqData) {
+        showToast('Telemetry still loading — please try again shortly.');
+        return;
+      }
+
+      const { metrics, india, us, eu } = state.computed;
+      const w = state.weatherData.current;
+      const city = state.currentCity;
+      const nowIso = new Date().toISOString();
+      const grapStr = state.activeGrap ? `${state.activeGrap.code} (${state.activeGrap.title} - ${state.activeGrap.range})` : 'None / Not Triggered';
+
+      const rows = [
+        ['AeroPulse Urban Air Quality Report'],
+        ['City', city.name],
+        ['Region / State', city.state || 'N/A'],
+        ['Country', city.country || 'N/A'],
+        ['Coordinates', `${city.lat}, ${city.lon}`],
+        ['Generated At (UTC)', nowIso],
+        ['India CPCB NAQI', india.score, getCategoryInfo(india.score, 'india').label],
+        ['US EPA AQI', us, getCategoryInfo(us, 'us').label],
+        ['Europe EAQI', eu, getCategoryInfo(eu, 'eu').label],
+        ['Dominant Pollutant', india.dominant],
+        ['CAQM GRAP Status (2026)', grapStr],
+        [],
+        ['Current Pollutants & Weather'],
+        ['Metric', 'Value', 'Unit', 'India Sub-Index'],
+        ['PM2.5', metrics.pm2_5.toFixed(1), 'ug/m3', india.subIndices['PM2.5']],
+        ['PM10', metrics.pm10.toFixed(1), 'ug/m3', india.subIndices['PM10']],
+        ['NO2', metrics.no2.toFixed(1), 'ug/m3', india.subIndices['NO₂']],
+        ['SO2', metrics.so2.toFixed(1), 'ug/m3', india.subIndices['SO₂']],
+        ['O3', metrics.o3.toFixed(1), 'ug/m3', india.subIndices['O₃']],
+        ['CO', (metrics.co / 1000).toFixed(2), 'mg/m3', india.subIndices['CO']],
+        ['Temperature', w.temperature_2m, 'C', ''],
+        ['Humidity', w.relative_humidity_2m, '%', ''],
+        ['Wind Speed', w.wind_speed_10m, 'km/h', ''],
+        ['Wind Direction', degToCompass(w.wind_direction_10m), 'compass', ''],
+        ['UV Index', metrics.uv.toFixed(1), 'index', ''],
+        [],
+        ['72-Hour Hourly Forecast'],
+        ['Timestamp', 'India_NAQI', 'US_AQI', 'EU_EAQI', 'PM2.5_ug_m3', 'PM10_ug_m3', 'NO2_ug_m3', 'O3_ug_m3']
+      ];
+
+      const h = state.aqData.hourly;
+      for (let i = 0; i < h.time.length; i++) {
+        const hIndia = calculateIndiaCPCB({
+          pm2_5: h.pm2_5[i] || 0, pm10: h.pm10[i] || 0,
+          o3: h.ozone?.[i] || 0, no2: h.nitrogen_dioxide?.[i] || 0, so2: 0, co: 0
+        }).score;
+        rows.push([
+          h.time[i],
+          hIndia,
+          Math.round(h.us_aqi?.[i] || 0),
+          Math.round(h.european_aqi?.[i] || 0),
+          (h.pm2_5?.[i] || 0).toFixed(1),
+          (h.pm10?.[i] || 0).toFixed(1),
+          (h.nitrogen_dioxide?.[i] || 0).toFixed(1),
+          (h.ozone?.[i] || 0).toFixed(1)
+        ]);
+      }
+
+      const csvContent = rows.map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `AeroPulse_AQI_Data_${city.name.replace(/\s+/g, '_')}_${dateStamp}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSV report downloaded!');
+    }
+
+    function exportPDF() {
+      if (!state.computed || !state.aqData) {
+        showToast('Telemetry still loading — please try again shortly.');
+        return;
+      }
+
+      try {
+        if (!window.jspdf || !window.jspdf.jsPDF) throw new Error('jsPDF unavailable');
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+        const city = state.currentCity;
+        const { metrics, india, us, eu } = state.computed;
+        const w = state.weatherData.current;
+        const dateStamp = new Date().toISOString().slice(0, 10);
+        const iCat = getCategoryInfo(india.score, 'india');
+
+        // Executive Header Bar
+        doc.setFillColor(15, 23, 42);
+        doc.rect(0, 0, 595, 76, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(18);
+        doc.text('AeroPulse — Urban Air Quality Report', 40, 36);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.setTextColor(148, 163, 184);
+        doc.text(`${city.name}${city.state ? ', ' + city.state : ''}${city.country ? ', ' + city.country : ''}  |  Generated: ${new Date().toLocaleString()}`, 40, 56);
+
+        // AQI Summary Box
+        doc.setFillColor(241, 245, 249);
+        doc.roundedRect(40, 92, 515, 78, 8, 8, 'F');
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(12);
+        doc.text('Executive Air Quality Summary', 54, 112);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(10);
+        doc.text(`India CPCB NAQI: ${india.score} (${iCat.label})`, 54, 132);
+        doc.text(`US EPA AQI: ${us}   |   Europe EAQI: ${eu}`, 260, 132);
+        doc.text(`Dominant Pollutant: ${india.dominant}   |   Cigarette Eq.: ${(metrics.pm2_5 / 22).toFixed(1)}/day   |   WHO PM2.5: ${(metrics.pm2_5 / 15).toFixed(1)}x limit`, 54, 150);
+        doc.text(`Weather: ${Math.round(w.temperature_2m)} C, ${Math.round(w.relative_humidity_2m)}% Humidity, Wind ${Math.round(w.wind_speed_10m)} km/h ${degToCompass(w.wind_direction_10m)}, UV ${metrics.uv.toFixed(1)}`, 54, 164);
+
+        // Pollutant Breakdown Table
+        doc.autoTable({
+          startY: 186,
+          head: [['Pollutant', 'Concentration', 'Unit', 'CPCB Sub-Index', 'Status']],
+          body: [
+            ['PM2.5', metrics.pm2_5.toFixed(1), 'ug/m3', india.subIndices['PM2.5'], getCategoryInfo(india.subIndices['PM2.5'], 'india').label],
+            ['PM10', metrics.pm10.toFixed(1), 'ug/m3', india.subIndices['PM10'], getCategoryInfo(india.subIndices['PM10'], 'india').label],
+            ['NO2', metrics.no2.toFixed(1), 'ug/m3', india.subIndices['NO₂'], getCategoryInfo(india.subIndices['NO₂'], 'india').label],
+            ['SO2', metrics.so2.toFixed(1), 'ug/m3', india.subIndices['SO₂'], getCategoryInfo(india.subIndices['SO₂'], 'india').label],
+            ['O3', metrics.o3.toFixed(1), 'ug/m3', india.subIndices['O₃'], getCategoryInfo(india.subIndices['O₃'], 'india').label],
+            ['CO', (metrics.co / 1000).toFixed(2), 'mg/m3', india.subIndices['CO'], getCategoryInfo(india.subIndices['CO'], 'india').label]
+          ],
+          theme: 'striped',
+          headStyles: { fillColor: [14, 165, 233], textColor: 255, fontStyle: 'bold' },
+          styles: { fontSize: 9, cellPadding: 6 },
+          margin: { left: 40, right: 40 }
+        });
+
+        // Personalized Health & GRAP Section
+        let y = doc.lastAutoTable.finalY + 20;
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`Personalized Health Recommendations (Profile: ${state.healthProfile.toUpperCase()})`, 40, y);
+        y += 14;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(9.5);
+        doc.text(`• Mask Guidance: ${document.getElementById('mask-badge').textContent} — ${document.getElementById('mask-advice').textContent}`, 44, y, { maxWidth: 510 });
+        y += 22;
+        doc.text(`• Outdoor Exercise: ${document.getElementById('exercise-badge').textContent} — ${document.getElementById('exercise-advice').textContent}`, 44, y, { maxWidth: 510 });
+        y += 22;
+        doc.text(`• Indoor & Purifier: ${document.getElementById('indoor-badge').textContent} — ${document.getElementById('indoor-advice').textContent}`, 44, y, { maxWidth: 510 });
+        y += 22;
+        if (state.bestWindow) {
+          doc.text(`• Best Outdoor Window (Next 24h): ${state.bestWindow.label} (Projected India NAQI ~${state.bestWindow.avgIndiaAqi})`, 44, y);
+          y += 18;
+        }
+
+        const grapText = state.activeGrap
+          ? `CAQM GRAP ${state.activeGrap.code} (${state.activeGrap.title}, ${state.activeGrap.range}): ${state.activeGrap.measures[0]}`
+          : 'CAQM GRAP Status: No GRAP stage triggered for this location/AQI.';
+        doc.setFont('helvetica', 'bold');
+        doc.text(grapText, 44, y, { maxWidth: 510 });
+
+        // 24-Hour Forecast Summary Table (every 3 hours)
+        const h = state.aqData.hourly;
+        const fRows = [];
+        for (let i = 0; i < Math.min(24, h.time.length); i += 3) {
+          const sIndia = calculateIndiaCPCB({ pm2_5: h.pm2_5[i] || 0, pm10: h.pm10[i] || 0, o3: h.ozone?.[i] || 0, no2: h.nitrogen_dioxide?.[i] || 0, so2: 0, co: 0 }).score;
+          fRows.push([
+            h.time[i].replace('T', ' '),
+            sIndia,
+            Math.round(h.us_aqi?.[i] || 0),
+            (h.pm2_5?.[i] || 0).toFixed(1),
+            (h.pm10?.[i] || 0).toFixed(1)
+          ]);
+        }
+
+        doc.autoTable({
+          startY: y + 24,
+          head: [['Next 24h Time', 'India NAQI', 'US AQI', 'PM2.5 (ug/m3)', 'PM10 (ug/m3)']],
+          body: fRows,
+          theme: 'grid',
+          headStyles: { fillColor: [30, 41, 59], textColor: 255 },
+          styles: { fontSize: 8.5, cellPadding: 5 },
+          margin: { left: 40, right: 40 }
+        });
+
+        doc.save(`AeroPulse_AQI_Report_${city.name.replace(/\s+/g, '_')}_${dateStamp}.pdf`);
+        showToast('Executive PDF report downloaded!');
+      } catch (err) {
+        console.warn('jsPDF failed, falling back to print view:', err);
+        showToast('PDF library unavailable — opening browser print dialog.');
+        window.print();
+      }
+    }
+
+    // ------------------------------------------------------------------------
+    // 10. SEARCH AUTOCOMPLETE & GEOLOCATION
+    // ------------------------------------------------------------------------
+    const searchInput = document.getElementById('city-search-input');
+    const searchDropdown = document.getElementById('search-dropdown');
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(searchDebounceTimer);
+      const q = searchInput.value.trim();
+      if (q.length < 2) { searchDropdown.classList.add('hidden'); return; }
+      searchDebounceTimer = setTimeout(() => searchCities(q), 280);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!searchInput.contains(e.target) && !searchDropdown.contains(e.target)) {
+        searchDropdown.classList.add('hidden');
+      }
+    });
+
+    async function searchCities(query) {
+      try {
+        const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query)}&count=6&language=en&format=json`);
+        const data = await res.json();
+        if (!data.results || !data.results.length) {
+          searchDropdown.innerHTML = `<div class="p-3 text-xs text-slate-400 text-center">No cities found for "${query}"</div>`;
+          searchDropdown.classList.remove('hidden');
+          return;
+        }
+        searchDropdown.innerHTML = data.results.map(r => {
+          const obj = { name: r.name, state: r.admin1 || '', country: r.country || '', lat: r.latitude, lon: r.longitude };
+          return `
+            <button onclick='selectSearchResult(${JSON.stringify(obj)})' class="w-full px-4 py-2.5 text-left hover:bg-sky-500/10 flex items-center justify-between gap-2 transition">
+              <div>
+                <p class="text-sm font-semibold">${r.name}</p>
+                <p class="text-[11px] text-slate-400">${[r.admin1, r.country].filter(Boolean).join(', ')}</p>
+              </div>
+              <span class="text-[10px] font-mono text-slate-400">${r.latitude.toFixed(2)}, ${r.longitude.toFixed(2)}</span>
+            </button>
+          `;
+        }).join('');
+        searchDropdown.classList.remove('hidden');
+      } catch (_) {
+        searchDropdown.classList.add('hidden');
+      }
+    }
+
+    function selectSearchResult(city) {
+      searchDropdown.classList.add('hidden');
+      searchInput.value = '';
+      loadCity(city);
+    }
+
+    function useMyLocation() {
+      if (!navigator.geolocation) {
+        showToast('Geolocation is not supported by your browser.');
+        return;
+      }
+      showToast('Detecting your location...');
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          const lat = pos.coords.latitude;
+          const lon = pos.coords.longitude;
+          let name = 'My Location', stateName = '', country = '';
+          try {
+            const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+            if (r.ok) {
+              const g = await r.json();
+              name = g.city || g.locality || name;
+              stateName = g.principalSubdivision || '';
+              country = g.countryName || '';
+            }
+          } catch (_) {}
+          loadCity({ name, state: stateName, country, lat, lon });
+          showToast(`Loaded air quality for ${name}`);
+        },
+        () => showToast('Location permission denied. Search any city manually.'),
+        { timeout: 8000 }
+      );
+    }
+
+    // ------------------------------------------------------------------------
+    // 11. BUILT-IN AIR ASSISTANT CHAT WIDGET
+    // ------------------------------------------------------------------------
+    function toggleChat() {
+      const panel = document.getElementById('chat-panel');
+      panel.classList.toggle('hidden');
+      if (!panel.classList.contains('hidden')) document.getElementById('chat-input').focus();
+    }
+
+    function updateChatContext() {
+      document.getElementById('chat-context-label').textContent = `Live context: ${state.currentCity.name}`;
+    }
+
+    function appendChatMessage(role, html) {
+      const box = document.getElementById('chat-messages');
+      const isUser = role === 'user';
+      const el = document.createElement('div');
+      el.className = `flex ${isUser ? 'justify-end' : 'justify-start'}`;
+      el.innerHTML = `
+        <div class="${isUser
+          ? 'bg-sky-500 text-white rounded-2xl rounded-br-sm'
+          : 'bg-slate-100 dark:bg-slate-800/90 text-slate-800 dark:text-slate-100 rounded-2xl rounded-bl-sm border border-slate-200/70 dark:border-white/10'
+        } px-3.5 py-2.5 max-w-[88%] leading-relaxed shadow-sm">${html}</div>
+      `;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function handleChatSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = '';
+      askAssistant(q);
+    }
+
+    function askAssistant(question) {
+      appendChatMessage('user', question);
+      if (!state.computed) {
+        appendChatMessage('bot', 'Still loading live telemetry — please ask again in a moment.');
+        return;
+      }
+
+      const q = question.toLowerCase();
+      const city = state.currentCity.name;
+      const { metrics, india, us, eu } = state.computed;
+      const iCat = getCategoryInfo(india.score, 'india');
+      let reply = '';
+
+      if (q.includes('grap') || q.includes('caqm') || q.includes('stage')) {
+        if (state.activeGrap) {
+          reply = `<strong>CAQM GRAP ${state.activeGrap.code} (${state.activeGrap.title})</strong> threshold is reached in <strong>${city}</strong> (India NAQI <strong>${india.score}</strong>).<br>• ${state.activeGrap.measures.join('<br>• ')}<br><em class="text-[11px] opacity-75">Official invocation is ordered by CAQM.</em>`;
+        } else {
+          reply = isIndianCity(state.currentCity)
+            ? `No GRAP stage is triggered for <strong>${city}</strong> right now — India NAQI is <strong>${india.score} (${iCat.label})</strong> (GRAP starts at AQI 201).`
+            : `CAQM GRAP applies to Indian cities (especially NCR) at AQI ≥ 201. <strong>${city}</strong> is outside India with US EPA AQI <strong>${us}</strong>.`;
+        }
+      } else if (q.includes('favorite') || q.includes('saved')) {
+        if (!state.favorites.length) {
+          reply = 'You have no saved cities yet. Click the star icon next to the city name to save it!';
+        } else {
+          const lines = state.favorites.map(f => {
+            const d = state.telemetryCache[cityKey(f)];
+            return `• <strong>${f.name}</strong>: ${d ? `India NAQI ${d.indiaAqi} (PM2.5: ${d.pm2_5.toFixed(1)} µg/m³)` : 'Loading...'}`;
+          });
+          reply = `<strong>Your Saved Cities:</strong><br>${lines.join('<br>')}`;
+        }
+      } else if (q.includes('jog') || q.includes('run') || q.includes('best time') || q.includes('exercise')) {
+        const win = state.bestWindow ? `Cleanest 2-hour window today: <strong>${state.bestWindow.label}</strong> (projected India NAQI ~${state.bestWindow.avgIndiaAqi}).` : '';
+        reply = `In <strong>${city}</strong>, India NAQI is <strong>${india.score} (${iCat.label})</strong>. Exercise guidance for <em>${state.healthProfile}</em>: <strong>${document.getElementById('exercise-badge').textContent}</strong>. ${win}`;
+      } else if (q.includes('mask') || q.includes('purifier') || q.includes('indoor')) {
+        reply = `For <strong>${city}</strong> (profile: <em>${state.healthProfile}</em>):<br>• <strong>Mask:</strong> ${document.getElementById('mask-badge').textContent} — ${document.getElementById('mask-advice').textContent}<br>• <strong>Indoor:</strong> ${document.getElementById('indoor-advice').textContent}`;
+      } else if (q.includes('pollutant') || q.includes('pm2') || q.includes('breakdown')) {
+        reply = `<strong>${city} Pollutants:</strong><br>• PM2.5: <strong>${metrics.pm2_5.toFixed(1)} µg/m³</strong> (${(metrics.pm2_5 / 15).toFixed(1)}× WHO limit)<br>• PM10: <strong>${metrics.pm10.toFixed(1)} µg/m³</strong><br>• NO₂: <strong>${metrics.no2.toFixed(1)}</strong> | SO₂: <strong>${metrics.so2.toFixed(1)}</strong> | O₃: <strong>${metrics.o3.toFixed(1)} µg/m³</strong><br>• CO: <strong>${(metrics.co / 1000).toFixed(2)} mg/m³</strong><br>• Dominant: <strong>${india.dominant}</strong>`;
+      } else {
+        reply = `<strong>${city} Live Snapshot:</strong><br>• India NAQI: <strong>${india.score}</strong> (${iCat.label}) | US EPA: <strong>${us}</strong> | EU EAQI: <strong>${eu}</strong><br>• Dominant: <strong>${india.dominant}</strong> (PM2.5 ${metrics.pm2_5.toFixed(1)} µg/m³)<br>• Best outdoor window: <strong>${state.bestWindow ? state.bestWindow.label : '--'}</strong>`;
+      }
+
+      setTimeout(() => appendChatMessage('bot', reply), 160);
+    }
+
+    // ------------------------------------------------------------------------
+    // 12. CONTROLS, THEME, MODAL & TOASTS
+    // ------------------------------------------------------------------------
+    function setAqiStandard(std) {
+      state.standard = std;
+      safeStorageSet(STORAGE_KEYS.STANDARD, std);
+      document.querySelectorAll('.std-btn').forEach(btn => {
+        const active = btn.dataset.std === std;
+        btn.className = `std-btn px-2.5 py-1.5 rounded-lg transition ${
+          active ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+        }`;
+      });
+      renderDashboard();
+      renderFavoritesBar();
+      renderChart();
+      renderMapMarkers();
+    }
+
+    function setHealthProfile(profile) {
+      state.healthProfile = profile;
+      safeStorageSet(STORAGE_KEYS.PROFILE, profile);
+      document.querySelectorAll('.profile-btn').forEach(btn => {
+        const active = btn.dataset.profile === profile;
+        btn.className = `profile-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+          active ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/25' : 'bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300'
+        }`;
+      });
+      renderHealthAssistant();
+    }
+
+    function setChartMode(mode) {
+      state.chartMode = mode;
+      document.querySelectorAll('.chart-mode-btn').forEach(btn => {
+        const active = btn.dataset.chart === mode;
+        btn.className = `chart-mode-btn px-2.5 py-1.5 rounded-lg transition ${
+          active ? 'bg-sky-500 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300'
+        }`;
+      });
+      renderChart();
+    }
+
+    function setStateFilter(filter) {
+      state.stateFilter = filter;
+      document.querySelectorAll('.state-filter-btn').forEach(btn => {
+        const active = btn.dataset.stateFilter === filter;
+        btn.className = `state-filter-btn px-3 py-1.5 rounded-lg transition ${
+          active ? 'bg-orange-500 text-white shadow-sm' : 'text-slate-600 dark:text-slate-300'
+        }`;
+      });
+      renderIndianStatesGrid();
+    }
+
+    function toggleTheme() {
+      state.isDark = !state.isDark;
+      document.documentElement.classList.toggle('dark', state.isDark);
+      safeStorageSet(STORAGE_KEYS.THEME, state.isDark ? 'dark' : 'light');
+      updateMapTiles();
+      renderChart();
+    }
+
+    function openDeployModal() { document.getElementById('deploy-modal').classList.remove('hidden'); }
+    function closeDeployModal() { document.getElementById('deploy-modal').classList.add('hidden'); }
+
+    function copyCodeBlock(elementId) {
+      const text = document.getElementById(elementId).textContent;
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Copied to clipboard!');
+      } catch (_) {
+        showToast('Unable to copy automatically — please copy manually.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function showToast(message) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold shadow-xl transition-all duration-300';
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-6px)';
+        setTimeout(() => el.remove(), 300);
+      }, 2800);
+    }
+
+    // ------------------------------------------------------------------------
+    // 13. INITIALIZATION ON DOM LOAD
+    // ------------------------------------------------------------------------
+    window.addEventListener('DOMContentLoaded', async () => {
+      document.documentElement.classList.toggle('dark', state.isDark);
+
+      // Populate Benchmark Select
+      const sel = document.getElementById('compare-add-select');
+      GLOBAL_BENCHMARKS.forEach(c => {
+        const opt = document.createElement('option');
+        opt.value = c.name;
+        opt.textContent = `${c.name} (${c.country})`;
+        sel.appendChild(opt);
+      });
+
+      // Initialize Controls & Map
+      setAqiStandard(state.standard);
+      setHealthProfile(state.healthProfile);
+      setChartMode('aqi');
+      setStateFilter('all');
+      initMap();
+      lucide.createIcons();
+
+      appendChatMessage('bot', 'Hello! I’m your <strong>AeroPulse Air Assistant</strong>. Ask about the best time to jog, active CAQM GRAP stages, pollutant levels, or your saved favorite cities.');
+
+      // 1. Load primary city immediately
+      loadCity(state.currentCity, false);
+
+      // 2. Batch-fetch all 12 Indian States + Saved Favorites + Global Benchmarks in parallel
+      const batchMap = new Map();
+      [...INDIAN_STATES, ...state.favorites, ...GLOBAL_BENCHMARKS].forEach(c => {
+        batchMap.set(cityKey(c), c);
+      });
+      await fetchBatchedCurrentAQ(Array.from(batchMap.values()));
+
+      renderFavoritesBar();
+      renderIndianStatesGrid();
+      renderMapMarkers();
+      renderComparisonTable();
+    });
+  </script>
+</body>
+</html>
